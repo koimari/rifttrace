@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv*/
+.ruff_cache/
+.pytest_cache/
+dist/
+build/
+assets/
+*.mp4
+*.mkv
+*.parquet
+*.npz
+*.jsonl
+*.pt
+!rifttrace/rifttrace.pt
+.env*

@@ -1,0 +1,39 @@
+<svg width="1120" height="272" viewBox="0 0 1120 272" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc">
+<title id="title">RiftTrace — observation and estimation</title>
+<desc id="desc">Two illustrative champion paths converge. Solid lines mark detections and a dashed section shows an estimated route through an overlap.</desc>
+<defs>
+ <pattern id="cross" width="42" height="42" patternUnits="userSpaceOnUse"><path d="M18 21h6m-3-3v6" stroke="#2b424e"/></pattern>
+ <linearGradient id="shade"><stop stop-color="#0a1620"/><stop offset="1" stop-color="#102633"/></linearGradient>
+ <g id="terrain" fill="none" stroke="#26424a" stroke-width="1.2">
+  <path transform="translate(0,0)" d="M365 0Q354 86 436 86T567 114T696 105T850 107T1032 95T1168 86"/>
+  <path transform="translate(6,-7)" d="M365 0Q354 86 436 86T567 114T696 105T850 107T1032 95T1168 86"/>
+  <path transform="translate(12,-14)" d="M365 0Q354 86 436 86T567 114T696 105T850 107T1032 95T1168 86"/>
+  <path transform="translate(18,-21)" d="M365 0Q354 86 436 86T567 114T696 105T850 107T1032 95T1168 86"/>
+  <path transform="translate(24,-28)" d="M365 0Q354 86 436 86T567 114T696 105T850 107T1032 95T1168 86"/>
+  <path transform="translate(30,-35)" d="M365 0Q354 86 436 86T567 114T696 105T850 107T1032 95T1168 86"/>
+  <path transform="translate(36,-42)" d="M365 0Q354 86 436 86T567 114T696 105T850 107T1032 95T1168 86"/>
+  <path transform="translate(42,-49)" d="M365 0Q354 86 436 86T567 114T696 105T850 107T1032 95T1168 86"/>
+  <path transform="translate(48,-56)" d="M365 0Q354 86 436 86T567 114T696 105T850 107T1032 95T1168 86"/>
+ </g>
+ <circle id="point" r="5" stroke="#0d202c" stroke-width="2"/>
+</defs>
+<rect width="1120" height="272" rx="14" fill="url(#shade)"/>
+<rect x="304" width="816" height="272" fill="url(#cross)"/>
+<use href="#terrain"/><use href="#terrain" transform="translate(1430 277) rotate(180)"/>
+<g font-family="Verdana,Arial,sans-serif">
+ <text x="42" y="68" font-size="16" fill="#90b2bb" letter-spacing="3">PATH KEY</text>
+ <g font-size="21" fill="#f1f8f7"><text x="114" y="129">Detected</text><text x="114" y="176">Estimated</text></g>
+ <g stroke="#5fecd0" stroke-width="4" fill="none"><path d="M43 122h50"/><path d="M43 169h50" stroke-dasharray="7 6"/></g>
+ <use href="#point" x="68" y="122" fill="#5fecd0"/>
+ <path d="M302 33v206" stroke="#304956"/>
+ <g fill="none" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+ <path stroke="#ffb66d" d="M354 76L421 79 469 83 514 94 575 144 622 150 675 153 733 165 783 193 843 208 908 207 972 194 1058 162"/>
+ <path stroke="#5fecd0" d="M354 220L424 204 469 179 511 170 563 168 620 166 M779 123L822 89 874 79 945 85 1000 69 1058 39"/>
+ <path stroke="#5fecd0" d="M620 166L779 123" stroke-dasharray="8 10"/>
+ </g>
+ <g fill="#5fecd0"><use href="#point" x="354" y="220"/><use href="#point" x="424" y="204"/><use href="#point" x="469" y="179"/><use href="#point" x="511" y="170"/><use href="#point" x="563" y="168"/><use href="#point" x="620" y="166"/><use href="#point" x="779" y="123"/><use href="#point" x="822" y="89"/><use href="#point" x="874" y="79"/><use href="#point" x="945" y="85"/><use href="#point" x="1000" y="69"/><use href="#point" x="1058" y="39"/></g>
+<g fill="#ffb66d"><use href="#point" x="354" y="76"/><use href="#point" x="421" y="79"/><use href="#point" x="469" y="83"/><use href="#point" x="514" y="94"/><use href="#point" x="575" y="144"/><use href="#point" x="622" y="150"/><use href="#point" x="675" y="153"/><use href="#point" x="733" y="165"/><use href="#point" x="783" y="193"/><use href="#point" x="843" y="208"/><use href="#point" x="908" y="207"/><use href="#point" x="972" y="194"/><use href="#point" x="1058" y="162"/></g>
+ <path d="M694 100v28" stroke="#9abac2"/>
+ <text x="694" y="86" text-anchor="middle" fill="#c3d7dc" font-size="17">Icon overlap</text>
+</g>
+</svg>

@@ -1,0 +1,70 @@
+# RiftTrace model card
+
+RiftTrace is an offline tracker for standard 5v5 League of Legends spectator footage. It estimates champion locations from a stable minimap, ten champion portraits and their team assignments. It does not require a telemetry feed.
+
+## What ships
+
+- **Model** — a 987,592-parameter PyTorch network with a shared visual backbone, portrait encoder, recurrent spatial memory and a crop identification head.
+- **Checkpoint** — [rifttrace.pt](../rifttrace/rifttrace.pt), containing only the model state and architecture configuration. The loader uses `weights_only=True` and requires an exact parameter match.
+- **Training history** — the base model trained on 12,000 synthetic clips. The recurrent stage started from that checkpoint and trained on 1,440 synthetic sequences of four steps. The identification stage used 168,960 synthetic crops with overlapping portraits. Rendering used team rings, champion art and map backgrounds. No match position labels were used to train this checkpoint. The release covers inference. The training pipeline and artwork are outside this release.
+- **Integrity** — SHA-256 `7da023b624770dab1f9b2243b29850fdfda5ef80ad52258ccda6d22390828abb`.
+
+## From video to a track
+
+1. [Locate](../rifttrace/auto_roi.py) the bottom-right minimap against a map template, or use a manual crop. Build a median background from the recording.
+2. [Decode](../rifttrace/fast_decode.py) at 10 Hz. Filter non-game imagery. A clip uses adjacent frames 300 ms before and after its center.
+3. [Match](../rifttrace/engine.py) visual features to ten champion portraits. Update spatial memory and a bank of recent icon appearances.
+4. [Track](../rifttrace/tracking.py) candidates over the sequence using Viterbi decoding. Resolve competing claims to the same icon within each team.
+5. Optionally [recover gaps](../rifttrace/recovery.py). Reject brief jumps, interpolate between plausible anchors up to ten seconds apart, or hold a nearby point for at most 1.4 seconds. A second pass favors anchors with a score of at least 0.48. Rejected frames break interpolation.
+
+The output uses a 0–14,870 coordinate range. X increases eastward. Z increases northward. Timestamps are milliseconds from the beginning of the video, including any offset selected with `--start`. Sampling at 2 Hz keeps every fifth row per player after 10 Hz tracking.
+
+## Confidence
+
+The confidence field estimates the chance of being within 450 units of the correct champion. It uses coarse bands by source and score, informed by the two development games. It has no independent calibration study yet. Scores for interpolation decay with gap duration. Holds decay with distance in time. Zero confidence accompanies absent coordinates.
+
+Observed hit rates for returned positions with recovery enabled are shown below. Bins include the lower bound.
+
+| Confidence | Game A | Game B |
+| --- | ---: | ---: |
+| Below 0.70 | 54.2% of 1,486 | 56.1% of 1,554 |
+| 0.70 to below 0.90 | 77.9% of 1,522 | 76.9% of 1,482 |
+| 0.90 and above | 98.4% of 15,172 | 99.3% of 13,650 |
+
+Do not infer that a champion is visible, alive or moving solely from an estimate. For manual review, check source and confidence together. An estimate can be especially misleading during a dash, death, recall or teleport.
+
+## Evaluation
+
+The standalone CLI processed two spectator recordings using the synthetic checkpoint, the roster, local portraits and automatic crop detection. A game window was supplied in video seconds. Scoring used previously established clock offsets and one-second reference ticks after export. The two games were used repeatedly during development, including for selecting recovery settings. They are regression checks. A new league, overlay or recording needs independent evaluation.
+
+| Measure | Game A | Game B |
+| --- | ---: | ---: |
+| Decoded frames at 10 Hz | 21,000 | 18,420 |
+| Accepted frames | 20,612 | 17,751 |
+| All living champion samples | 18,887 | 17,843 |
+| Outside the accepted frames | 441 | 717 |
+| Eligible on accepted frames | 18,446 | 17,126 |
+| Correct without recovery | 15,193 | 13,706 |
+| Correct with recovery | 16,917 | 15,566 |
+| Correct detections with recovery | 13,898 / 14,195 | 12,606 / 12,762 |
+| Correct interpolations | 2,906 / 3,713 | 2,815 / 3,606 |
+| Correct holds | 113 / 272 | 145 / 318 |
+| Missing after recovery | 266 | 440 |
+| Correct in clusters | 3,506 / 4,487 | 3,730 / 4,994 |
+| Swap proxy without → with recovery | 2.03% → 3.46% | 1.92% → 3.91% |
+| Swap proxy in clusters with recovery | 12.57% | 12.74% |
+| CLI processing on RTX 3050 Laptop, 6 GB | 146 s | 142 s |
+| Peak PyTorch CUDA allocation | 1.34 GB | 1.34 GB |
+
+A hit requires a prediction within 450 units of the right champion. Coverage divides hits by eligible samples including every miss. The all-time result uses all living reference samples, including unavailable footage, window edges and filtered frames. A cluster has at least two other living players within 675 units or three within 1,800, regardless of side. The swap proxy counts misses within 450 units of another living champion divided by all returned positions. It can include localization errors.
+
+### Scoring another game
+
+Freeze the recording, roster, game window and clock alignment before evaluation. Save the predictions before opening reference positions. Align the time axes and champion order. Use [metrics.score](../rifttrace/metrics.py) with two arrays shaped `[ticks, champions, 2]` and a Boolean eligibility mask. Fill missing predictions with NaN. Run it once with every living champion and once with the live-frame subset. Report both denominators and avoid tuning on the final test game.
+
+## Limits
+
+- The gate can miss replays with an unchanged overlay. Review the crop for custom HUDs. The first and last three frames have insufficient temporal context.
+- Player POV and fog of war hide opponents. Leave gap recovery off for these recordings. Even detected positions can be false positives.
+- CPU inference can be slow. The engine buffers candidates for the selected window and uses RAM proportional to its length. Split multi-game recordings before use.
+- The tracker uses future evidence, including full-recording background estimation. Never use offline tracks as causal inputs to a live forecast without rebuilding them from the video prefix.

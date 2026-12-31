@@ -2,41 +2,81 @@
 
 **Turn a League of Legends recording into ten time-stamped champion paths.**
 
-RiftTrace reads the minimap in a spectator VOD. For each champion, it records a position, a confidence score, and how the position was obtained. The video stays on your machine.
+RiftTrace reads the minimap in a spectator VOD and writes one row per champion every 100 or 500 milliseconds. Each position comes with a confidence estimate and a record of how it was obtained. Inference runs locally.
 
-[Reading a trace](#reading-a-trace)  ·  [Accuracy](#accuracy)  ·  [Research](#research)
+[Quickstart](#quickstart) · [Reading a trace](#reading-a-trace) · [Accuracy](#accuracy) · [Model card](docs/model.md) · [Contributing](CONTRIBUTING.md)
+
+![Two example paths cross. Solid segments are detected positions and a dashed segment marks an estimate during an overlap.](docs/traces.svg)
+
+## Quickstart
+
+Use a spectator recording of one game with a stable, visible minimap. You need Python 3.10 or newer, FFmpeg and ffprobe on your PATH. Python 3.12 is the tested version. CUDA speeds up full games. The CPU path works for short checks.
+
+```sh
+git clone https://github.com/koimari/rifttrace.git
+cd rifttrace
+python -m pip install .
+```
+
+The **987,592-parameter checkpoint** ships with the package. Edit [examples/roster.json](examples/roster.json) to match your game. Use five Data Dragon champion IDs per side, such as `LeeSin` and `MonkeyKing`.
+
+```sh
+python -m rifttrace.assets examples/roster.json
+rifttrace game.mp4 examples/roster.json --icons assets --map assets/map11.png --out paths.parquet
+```
+
+The first command downloads the map and portraits from Riot. The second reads the local recording. No match ID or game telemetry is required.
+
+| To… | Use |
+| --- | --- |
+| Check one minute of video | `--start 300 --end 360` in video seconds |
+| Sample twice per second | `--hz 2` |
+| Specify a minimap manually | Replace `--map assets/map11.png` with `--roi X Y WIDTH HEIGHT` in pixels |
+| Estimate gaps between observations | Add `--estimate-gaps` for spectator recordings |
 
 ## Reading a trace
 
-Imagine reviewing the ten seconds before a dragon fight. When did the support leave lane? Where did the jungler cross the river? Which parts of their paths were hidden by overlapping icons?
+When did the support leave lane? Where did the jungler enter the river? The `source` column helps you see which parts of the path are backed by visible icons.
 
-Each row represents one champion at one moment. This illustrative excerpt shows a brief overlap followed by a broadcast cut.
+```python
+import pyarrow.parquet as pq
 
-| Video time | Champion | X | Z | Source |
-| --- | --- | ---: | ---: | --- |
-| 12:04.000 | Leona | 8,420 | 5,610 | Detected |
-| 12:04.100 | Leona | 8,392 | 5,644 | Interpolated |
-| 12:04.200 | Leona | 8,364 | 5,678 | Detected |
-| 12:04.300 | Leona | — | — | Unavailable |
+path = pq.read_table("paths.parquet", filters=[("champion", "=", "Leona")])
+print(path.slice(0, 4).to_pylist())
+```
 
-**Detected** positions come from the tracker. Optional gap recovery can interpolate between observations or briefly hold a nearby position. **Missing** means the tracker has no position for that champion. **Unavailable** means the frame itself could not be used.
+An illustrative excerpt with gap recovery enabled follows. Coordinates use the in-game X/Z plane, with the origin at the bottom left. Video time is independent of the in-game clock.
 
-For a conservative review, use detected rows only. For a path visualization, draw estimates with a dashed line and leave unavailable intervals blank.
+| video_ms | team | champion | x | z | confidence | source |
+| ---: | --- | --- | ---: | ---: | ---: | --- |
+| 724000 | blue | Leona | 8420 | 5610 | 0.99 | detected |
+| 724100 | blue | Leona | 8392 | 5644 | 0.95 | interpolated |
+| 724200 | blue | Leona | 8364 | 5678 | 0.90 | detected |
+| 724300 | blue | Leona | — | — | 0 | unavailable |
+
+A **detected** position comes from a tracked icon. **Interpolated** positions use observations on both sides of a gap. **Held** positions reuse a nearby observation. **Missing** means no position was returned for that champion. **Unavailable** means the frame could not be used.
+
+`confidence` is a coarse estimate of how often similar positions land within 450 game units of the correct champion. The export also includes `score`, the underlying tracking or recovery score. [How to interpret confidence →](docs/model.md#confidence)
 
 ## Accuracy
 
-A sample counts as correct when the **right champion** is within **450 game units** of its reference position. Missing positions count as failures. Reporting accuracy only when a prediction exists would hide the hardest moments.
+A missing position counts as a failure. A correct position must be within **450 game units of the right champion**. These results come from two development games sampled against one-second reference ticks.
 
-| Synthetic checkpoint | Game A | Game B |
+| Correct positions | Game A | Game B |
 | --- | ---: | ---: |
-| Direct tracking | 82.4% | 80.0% |
-| With experimental gap recovery | 91.7% | 90.8% |
-| With recovery, including unavailable time | 89.6% | 87.1% |
+| Direct tracking on live frames | 82.4% | 80.0% |
+| With gap recovery on live frames | **91.7%** | **90.9%** |
+| With recovery in crowds | 78.1% | 74.7% |
+| With recovery across all reference ticks, including cuts | 89.6% | 87.2% |
 
-These are development results from two previously studied games. The first two rows cover live minimap samples. The last row counts every reference sample for living champions, including broadcast cuts. Recovery improves coverage but also increases mistaken identities in crowds. These games cannot establish accuracy on a new recording.
+Gap recovery increases the chance of assigning a position to the wrong champion. It is **off by default**. Both games informed development, so these scores do not establish accuracy on new footage. [See counts, failure modes and evaluation protocol](docs/model.md#evaluation).
 
 ## Research
 
-The current work focuses on separating reliable detections from uncertain estimates when champions overlap. A second question is how far ahead a player's route, destination and arrival time can be predicted from the game so far. Forecasting requires a separate evaluation that hides every future frame.
+RiftTrace currently reconstructs past movement. Predicting a player's next destination, route and arrival time is a separate research task. A valid forecast must use only information available at the prediction time.
 
-RiftTrace is an independent project. League of Legends is a trademark of Riot Games.
+## License
+
+The engine and included model weights are available under [Apache-2.0](LICENSE). Riot artwork and recordings are separate and are not distributed here.
+
+RiftTrace is an independent project and is not endorsed by Riot Games. League of Legends is a trademark of Riot Games.
