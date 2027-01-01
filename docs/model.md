@@ -134,6 +134,28 @@ The event is a position within 450 units of the correct champion. Only returned 
 
 Empty bins have a count of zero and undefined rates (`None`). Check sample counts before interpreting a bin. Repeat with separate masks for detections, estimates and crowded moments to see where a pooled result hides errors.
 
+### How wide should the uncertainty circle be?
+
+An 80% radius is a prediction about distance. Across many returned positions, roughly four in five reference points should fall inside their circles. The engine exports confidence at a fixed distance. If you also have predicted radii, use `radius_score` to test them on separate games.
+
+```python
+import numpy as np
+from rifttrace.metrics import radius_score
+
+predicted = [[[300, 400], [100, 0], [np.nan, np.nan]]]
+reference = [[[0, 0], [0, 0], [0, 0]]]
+eligible = [[True, True, True]]
+radii = [[500, 100, np.nan]]
+report = radius_score(predicted, reference, eligible, radii, level=0.8)
+print(report["returned_coverage"])  # 1.0, both returned positions are on the boundary
+print(report["coverage"])           # 2/3, the missing position counts against coverage
+print(report["coverage_at_450"])    # 1/3, only the second player is within 450 units
+```
+
+Supply one radius for the entire run or a `[time, champion]` array with a finite, nonnegative radius for every eligible return. Compare `returned_coverage` with the requested level. Check `eligible` and `returned` alongside it, especially during fights.
+
+Wider circles cover more ground. Compare their `mean_radius` and `quantile_loss` on the same returned samples at the same level. At 80%, falling short by 100 units costs 80 and overshooting by 100 costs 20. Lower average loss is better. With no returns, these two fields and `returned_coverage` are `None`.
+
 ## Evaluation
 
 The table records the [original release](https://github.com/koimari/rifttrace/tree/fb5e43d). It predates the correction to team-specific crop scoring. The checkpoint is unchanged. Recheck the results on your own recordings before relying on them.
@@ -165,7 +187,7 @@ A hit requires a prediction within 450 units of the right champion. Coverage div
 
 Freeze the recording, roster, game window and clock alignment before evaluation. Save the predictions before opening reference positions. Align the time axes and champion order. Use [metrics.score](../rifttrace/metrics.py) with two arrays shaped `[ticks, champions, 2]` and a Boolean eligibility mask. Fill missing predictions with NaN. Run it once with every living champion and once with the live-frame subset. Report both denominators and avoid tuning on the final test game.
 
-Use `True` or `False` for every entry in the eligibility and living-player masks. Numeric zeros and ones also work. Resolve unknown mask values before scoring. For example, a missing prediction for a living champion still needs `eligible=True` and NaN coordinates. The scoring functions reject ambiguous masks and require a single finite, nonnegative distance when you specify a radius.
+Use `True` or `False` for every entry in the eligibility and living-player masks. Numeric zeros and ones also work. Resolve unknown mask values before scoring. For example, a missing prediction for a living champion still needs `eligible=True` and NaN coordinates. Fixed-distance comparisons require a single finite, nonnegative radius.
 
 ### Scoring a teamfight
 

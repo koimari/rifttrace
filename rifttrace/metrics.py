@@ -88,6 +88,43 @@ def score(predicted, reference, eligible, radius=450.0, *, alive=None, teams=Non
     return report
 
 
+def radius_score(predicted, reference, eligible, radii, *, level=0.8):
+    """Evaluate predicted error radii for aligned [time, champion, 2] positions.
+
+    Supply a single radius or one per position, chosen before seeing the
+    reference. Coverage counts missing positions as failures. Quantile loss
+    and mean radius describe returned positions only, in map units.
+    """
+    q = np.asarray(level)
+    if q.ndim or q.dtype.kind not in "iuf" or not 0 < q < 1:
+        raise ValueError("Expected a probability strictly between zero and one")
+    xy, target, mask, valid, hit = _outcomes(predicted, reference, eligible, 450.0)
+    sizes = np.asarray(radii)
+    if sizes.ndim == 0:
+        sizes = np.broadcast_to(_distance(radii), mask.shape)
+    if sizes.shape != mask.shape or sizes.dtype.kind not in "iuf":
+        raise ValueError("Supply one numeric radius or an array matching the eligibility mask")
+    selected = sizes[valid]
+    if not np.isfinite(selected).all() or (selected < 0).any():
+        raise ValueError("Every returned position needs a finite nonnegative radius")
+    residual = np.linalg.norm(xy[valid] - target[valid], axis=-1) - selected
+    loss = np.maximum(q * residual, (q - 1) * residual)
+    total, returned = int(mask.sum()), int(valid.sum())
+    covered, correct = int((residual <= 0).sum()), int(hit.sum())
+    return dict(
+        level=float(q),
+        eligible=total,
+        returned=returned,
+        covered=covered,
+        coverage=covered / total,
+        returned_coverage=covered / returned if returned else None,
+        mean_radius=float(selected.mean()) if returned else None,
+        quantile_loss=float(loss.mean()) if returned else None,
+        correct_at_450=correct,
+        coverage_at_450=correct / total,
+    )
+
+
 def paired_score(baseline, candidate, reference, eligible, radius=450.0):
     """Compare two runs on the same aligned [time, champion, 2] reference.
 

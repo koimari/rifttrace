@@ -93,6 +93,8 @@ The recovery rows use `--estimate-gaps`. Both games informed development, so the
 
 With reference positions, [compare two runs](docs/model.md#did-gap-recovery-help) to count the positions each gained and lost. [Check how much the result varies](docs/model.md#does-the-gain-depend-on-one-fight) across minutes or games.
 
+If your model predicts a margin of error for each position, [test its uncertainty circles](docs/model.md#how-wide-should-the-uncertainty-circle-be) alongside accuracy at 450 units.
+
 For teamfight review, [find groups of nearby opponents](docs/model.md#finding-crowded-moments) or use your own fight annotations. Then [score the group together](docs/model.md#was-every-fighter-in-the-right-place). One missing or misplaced player counts against the entire tick.
 
 **Check for broadcast replays before using a trace.** A replay can show a perfectly readable minimap from an earlier moment. The tracker can return a high-confidence position at the wrong game time. Compare the broadcast clock and replay indicator with the video timestamp.
