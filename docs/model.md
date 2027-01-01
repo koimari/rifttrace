@@ -19,6 +19,22 @@ RiftTrace is an offline tracker for standard 5v5 League of Legends spectator foo
 
 The output uses a 0–14,870 coordinate range. X increases eastward. Z increases northward. Timestamps are milliseconds from the beginning of the video, including any offset selected with `--start`. Sampling at 2 Hz keeps every fifth row per player after 10 Hz tracking.
 
+### Finding repeated replay badges
+
+Find a frame where the replay indicator is fully visible. Draw a tight rectangle around the static lettering. Leave out the game scene, animated borders and any logo that also appears during live play.
+
+For example, suppose the badge appears at video second 320, starting 180 pixels from the left and 12 pixels from the top. It measures 216 pixels wide by 76 pixels high. To check a minute of video, run
+
+```sh
+python -m rifttrace.replays game.mp4 --at 320 --roi 180 12 216 76 --start 300 --end 360
+```
+
+Use the original video resolution for the rectangle. Omit `--start` and `--end` for the whole file. Repeat `--at` for other designs in the same rectangle. Scan again with a different rectangle if the badge moves.
+
+The scanner prints suggested `--exclude` arguments in video seconds. It leaves your video and tracks untouched. Review both ends of every match before copying any arguments into the tracking command below. A graphic can appear late, disappear early or accompany a split screen with a live minimap. A missing match gives no assurance that the footage is live.
+
+The scan compares grayscale crops at 10 Hz using normalized cross-correlation. It requires at least 15 gray levels of standard deviation in each crop and a correlation of at least 0.85 for five consecutive samples. It joins qualifying runs separated by up to three samples. This detects recurring artwork and cannot determine which game time the minimap shows.
+
 ### Marking known replays
 
 Use the video player's timeline, including when you set `--start`. This example tracks the minute beginning at 300 seconds, with two replay intervals.

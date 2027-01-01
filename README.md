@@ -87,7 +87,7 @@ With reference positions, [compare two runs](docs/model.md#did-gap-recovery-help
 
 **Check for broadcast replays before using a trace.** A replay can show a perfectly readable minimap from an earlier moment. The tracker can return a high-confidence position at the wrong game time. Compare the broadcast clock and replay indicator with the video timestamp.
 
-If you know when a replay starts and ends, [mark that interval](docs/model.md#marking-known-replays) with `--exclude`. Its rows stay in the export with null coordinates and zero confidence. Recovery leaves the interval empty.
+If the same replay badge appears throughout the broadcast, [find repeats from one example](docs/model.md#finding-repeated-replay-badges). Review the suggested times, then [mark confirmed intervals](docs/model.md#marking-known-replays) with `--exclude`. Those rows stay in the export with null coordinates and zero confidence. Recovery leaves the intervals empty.
 
 To check movement between two points, [score the whole route](docs/model.md#did-the-whole-route-match). The report distinguishes paths that stayed on target from paths that recovered after a wrong turn or a missing position.
 
