@@ -884,8 +884,18 @@ def extract_candidates(
             c_fi, c_t, c_live = ring[DT_FRAMES]
             if not c_live:
                 continue
-            f0 = ring[0][1] if ring[0][2] else c_t
-            f2 = ring[2 * DT_FRAMES][1] if ring[2 * DT_FRAMES][2] else c_t
+            # A short cut can sit between two live endpoints. Only use
+            # neighbors connected to the center by consecutive live frames.
+            past = all(
+                ring[DT_FRAMES - d][2] and ring[DT_FRAMES - d][0] == c_fi - d
+                for d in range(1, DT_FRAMES + 1)
+            )
+            future = all(
+                ring[DT_FRAMES + d][2] and ring[DT_FRAMES + d][0] == c_fi + d
+                for d in range(1, DT_FRAMES + 1)
+            )
+            f0 = ring[0][1] if past else c_t
+            f2 = ring[-1][1] if future else c_t
             chunk_clips.append(torch.stack([f0, c_t, f2], dim=0))
             chunk_fis.append(c_fi)
 

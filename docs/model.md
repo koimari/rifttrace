@@ -12,7 +12,7 @@ RiftTrace is an offline tracker for standard 5v5 League of Legends spectator foo
 ## From video to a track
 
 1. [Locate](../rifttrace/auto_roi.py) the bottom-right minimap against a map template, or use a manual crop. Build a median background from the recording.
-2. [Decode](../rifttrace/fast_decode.py) at 10 Hz. Filter non-game imagery. A clip uses adjacent frames 300 ms before and after its center.
+2. [Decode](../rifttrace/fast_decode.py) at 10 Hz. Filter non-game imagery. A detector clip uses frames 300 ms before and after its center. If a rejected or skipped frame separates a neighbor from the center, the clip repeats the center on that side. This applies even to a single rejected tick.
 3. [Match](../rifttrace/engine.py) visual features to ten champion portraits. The identity model uses both the cropped image and the team. If opponents overlap in one minimap cell, evaluate the crop separately for each side. Update spatial memory and a bank of recent icon appearances.
 4. [Track](../rifttrace/tracking.py) candidates over the sequence using Viterbi decoding. Resolve competing claims to the same icon within each team.
 5. Optionally [recover gaps](../rifttrace/recovery.py). Reject brief jumps, interpolate between plausible anchors up to ten seconds apart, or hold a nearby point for at most 1.4 seconds. A second pass favors anchors with a score of at least 0.48. Rejected frames break interpolation.

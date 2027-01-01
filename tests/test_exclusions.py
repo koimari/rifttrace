@@ -44,7 +44,9 @@ class ExclusionTests(unittest.TestCase):
     def test_exclusion_precedes_temporal_sampling_and_survives_recovery(self):
         # This clip starts at 10.1 s. A replay crosses the decoder batch boundary.
         start = 10.1
-        frames = np.zeros((20, 32, 32, 3), dtype=np.uint8)
+        # Give each accepted frame a distinct intensity so we can tell whether
+        # a temporal neighbor came from the other side of the single-tick cut.
+        frames = np.full((20, 32, 32, 3), np.arange(20, dtype=np.uint8)[:, None, None, None])
         frames[7:12] = 255
         frames[14] = 255
         batches = [(np.arange(i, i + 10), None, frames[i : i + 10]) for i in (0, 10)]
@@ -54,7 +56,13 @@ class ExclusionTests(unittest.TestCase):
         gate.is_live_batch.side_effect = lambda images: np.ones(len(images), dtype=bool)
 
         def observe(clips, ids, **kwargs):
-            self.assertFalse(clips.any(), "A replay pixel reached the detector")
+            self.assertFalse((clips == 1).any(), "A replay pixel reached the detector")
+            observed = (clips[:, :, 0, 0, 0] * 255).round().int().tolist()
+            runs = [range(7), range(12, 14), range(15, 20)]
+            for center, samples in zip(ids, observed, strict=True):
+                run = next(r for r in runs if center in r)
+                expected = [i if i in run else center for i in (center - 3, center, center + 3)]
+                self.assertEqual(samples, expected, f"Detector clip crossed a cut at {center}")
             keys = (
                 "scores",
                 "reid_sim",
