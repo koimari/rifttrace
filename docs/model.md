@@ -103,6 +103,21 @@ A hit requires a prediction within 450 units of the right champion. Coverage div
 
 Freeze the recording, roster, game window and clock alignment before evaluation. Save the predictions before opening reference positions. Align the time axes and champion order. Use [metrics.score](../rifttrace/metrics.py) with two arrays shaped `[ticks, champions, 2]` and a Boolean eligibility mask. Fill missing predictions with NaN. Run it once with every living champion and once with the live-frame subset. Report both denominators and avoid tuning on the final test game.
 
+### Scoring a teamfight
+
+Keep all ten champions in the arrays. For example, a support in a fight might be mistaken for a nearby teammate who is outside the fight. Use `eligible` to select whose predictions to score and `alive` to tell the swap check which reference positions to consider.
+
+```python
+from rifttrace.metrics import score
+
+# alive and in_fight have shape [ticks, champions].
+eligible = alive & in_fight & live_frame[:, None]
+report = score(predicted, reference, eligible, alive=alive)
+print(report["coverage"], report["swap_rate"])
+```
+
+Here `live_frame` is a one-dimensional array with one flag per tick. Only eligible players contribute to coverage and only their returned positions enter the swap rate. Supply finite reference positions for every living champion. If you omit `alive`, the swap check considers only eligible players, which can undercount errors when scoring a subset.
+
 ## Limits
 
 - A broadcast replay can preserve the minimap while showing earlier action. Check the scoreboard, clock and replay indicator before using a track for event timing. Retain these failures in the all-time denominator. The first and last three frames have insufficient temporal context.

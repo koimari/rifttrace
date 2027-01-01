@@ -8,6 +8,38 @@ import numpy as np
 from rifttrace.metrics import calibration, score
 
 
+class SwapTests(unittest.TestCase):
+    def setUp(self):
+        self.target = np.array([[[0, 0], [1200, 0], [2400, 0], [3600, 0]]])
+        self.xy = np.array([[[1200, 0], [1200, 0], [np.nan, np.nan], [3600, 0]]])
+        self.fighters = [[True, False, True, False]]
+
+    def test_fighter_can_be_mistaken_for_a_bystander(self):
+        subset = score(self.xy, self.target, self.fighters)
+        result = score(self.xy, self.target, self.fighters, alive=[[True] * 4])
+        self.assertEqual(subset["swap_rate"], 0)
+        self.assertEqual(result["swap_rate"], 1)
+        self.assertEqual(result["eligible"], 2)
+        self.assertEqual(result["returned"], 1)
+        self.assertEqual(result["coverage"], 0)
+
+    def test_dead_or_correct_matches_do_not_count(self):
+        self.assertEqual(score(self.xy, self.target, self.fighters, alive=self.fighters)["swap_rate"], 0)
+        self.target[0, 0] = [750, 0]
+        result = score(self.xy, self.target, self.fighters, alive=[[True] * 4])
+        self.assertEqual(result["swap_rate"], 0)
+        self.assertEqual(result["coverage"], 0.5)
+
+    def test_invalid_comparison_set(self):
+        for bad in ([True] * 4, [[False, True, True, True]]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                score(self.xy, self.target, self.fighters, alive=bad)
+        target = self.target.astype(float)
+        target[0, 1] = np.nan
+        with self.assertRaises(ValueError):
+            score(self.xy, target, self.fighters, alive=[[True] * 4])
+
+
 class CalibrationTests(unittest.TestCase):
     def setUp(self):
         self.target = np.zeros((1, 4, 2))

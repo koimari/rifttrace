@@ -17,11 +17,21 @@ def _outcomes(predicted, reference, eligible, radius):
     return xy, target, mask, valid, hit
 
 
-def score(predicted, reference, eligible, radius=450.0):
-    """Arrays have shape [time, champion, 2]. The mask has shape [time, champion]."""
+def score(predicted, reference, eligible, radius=450.0, *, alive=None):
+    """Score [time, champion, 2] positions using [time, champion] masks.
+
+    Only eligible players enter the counts. By default they also form the
+    comparison set for the swap proxy. When scoring a subset, pass a wider
+    alive mask to include other living champions as possible matches.
+    """
     xy, target, mask, valid, hit = _outcomes(predicted, reference, eligible, radius)
+    comparison = mask if alive is None else np.asarray(alive, bool)
+    if comparison.shape != mask.shape or (mask & ~comparison).any():
+        raise ValueError("The alive mask must match the shape and include all eligible players")
+    if not np.isfinite(target[comparison]).all():
+        raise ValueError("Living champions require finite reference positions")
     near = np.linalg.norm(xy[:, :, None, :] - target[:, None, :, :], axis=-1) <= radius
-    swap = valid & ~hit & (near & mask[:, None, :]).any(-1)
+    swap = valid & ~hit & (near & comparison[:, None, :]).any(-1)
     return dict(
         eligible=int(mask.sum()),
         returned=int(valid.sum()),
