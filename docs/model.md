@@ -587,6 +587,34 @@ The `moving` group ends at least 450 units from its reference start. A player wh
 
 A forecast succeeds within 450 units of the correct endpoint. Missing forecasts count against coverage. Only returned points enter `returned_accuracy`, `mean_confidence` and `returned_log_loss` (natural logs). Omit confidence if your model only gives coordinates. Empty groups return `None`. Use the reference displacement for evaluation only, after saving predictions.
 
+### Does a second endpoint help?
+
+Use `ranked_endpoint_score` to compare an ordered list of destinations for the same player and time. You need only the start and end reference positions. Use `ranked_route_score` instead when every intermediate point must also match.
+
+```python
+import numpy as np
+from rifttrace.metrics import ranked_endpoint_score
+
+reference = [
+    [[1000, 500], [1800, 500]],
+    [[1000, 500], [1100, 500]],
+]
+options = [
+    [[1000, 500], [1750, 500]],
+    [[1100, 500], [np.nan, np.nan]],
+]
+report = ranked_endpoint_score(
+    options, reference, [True, True], confidence=[[0.4, 0.8], [0.9, 0.9]]
+)
+first, both = report["by_budget"]
+assert first["correct"] == 1 and both["correct"] == 2
+assert first["moving"]["correct"] == 0 and both["moving"]["correct"] == 1
+```
+
+Supply coordinates in **route, option, coordinate** order. Each row of `by_budget` uses the first *k* options. A route earns one hit if any of those options lands within 450 units. Missing and repeated points take up a slot. Report the first choice separately and compare alternatives at equal budgets.
+
+Optional confidence has shape **route, option**. Entry *k* gives the probability that at least one of the first *k* points hits. Two nearby forecasts can both hit, so adding their individual probabilities can double-count the same outcome. Supply nondecreasing values from the first returned point onward. Only routes with a return at that budget enter the natural-log loss. Every eligible route contributes to coverage.
+
 ### Will the player leave this area?
 
 Use `departure_score` when a model gives the probability that a player will move at least 450 units from their starting point within a fixed horizon. A player who crosses the boundary and comes back still counts. Supply a reference path with the start and every later sample up to the horizon. At 1 Hz, three points cover two seconds.

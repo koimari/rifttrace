@@ -5,7 +5,54 @@ import unittest
 
 import numpy as np
 
-from rifttrace.metrics import endpoint_score
+from rifttrace.metrics import endpoint_score, ranked_endpoint_score
+
+
+class RankedEndpointTests(unittest.TestCase):
+    def test_repeated_and_empty_slots_consume_budget(self):
+        missing = [np.nan, np.nan]
+        paths = [[[0, 0], missing, [450, 0]], [[0, 0], missing, [0, 0]]]
+        options = [[[0, 0], [0, 0], missing], [missing, [900, 0], [0, 0]]]
+        report = ranked_endpoint_score(options, paths, [1, 1])
+        rows = report["by_budget"]
+        self.assertEqual(report["eligible"], 2)
+        self.assertEqual([r["options"] for r in rows], [1, 2, 3])
+        self.assertEqual([r["returned"] for r in rows], [1, 2, 2])
+        self.assertEqual([r["correct"] for r in rows], [1, 1, 2])
+        self.assertEqual(rows[0]["moving"]["coverage"], 1)
+        self.assertEqual(rows[0]["near_start"]["coverage"], 0)
+        self.assertIsNone(rows[0]["near_start"]["returned_accuracy"])
+        self.assertEqual(rows[-1]["near_start"]["coverage"], 1)
+        self.assertEqual(rows[-1]["moving"]["correct"], 1)
+        json.dumps(report, allow_nan=False)
+
+    def test_confidence_is_for_the_union_of_the_first_k_forecasts(self):
+        paths = [[[0, 0], [500, 0]], [[0, 0], [800, 0]]]
+        options = np.array([[[0, 0], [500, 0]], [[0, 0], [100, 0]]])
+        p = np.array([[0.2, 0.8], [0.4, 0.5]])
+        rows = ranked_endpoint_score(options, paths, [1, 1], confidence=p)["by_budget"]
+        first = endpoint_score(options[:, 0], paths, [1, 1], confidence=p[:, 0])
+        self.assertEqual(rows[0], dict(options=1, **first))
+        self.assertAlmostEqual(rows[1]["returned_log_loss"], -np.log(0.8 * 0.5) / 2)
+        self.assertAlmostEqual(rows[1]["mean_confidence"], 0.65)
+        self.assertIsNone(rows[1]["near_start"])
+
+    def test_missing_rows_ignore_confidence_until_the_first_return(self):
+        paths = [[[0, 0], [0, 0]]] * 2
+        options = [[[np.nan, np.nan], [0, 0]], [[0, 0], [0, 0]]]
+        p = [[np.nan, 1], [4, -1]]
+        a, b = ranked_endpoint_score(options, paths, [1, 0], confidence=p)["by_budget"]
+        self.assertIsNone(a["returned_log_loss"])
+        self.assertEqual(b["returned_log_loss"], 0)
+
+    def test_validate_rank_axis_and_cumulative_probability(self):
+        paths = [[[0, 0], [0, 0]]]
+        for shape in [(1, 2), (1, 0, 2), (1, 1, 3), (2, 1, 2)]:
+            with self.assertRaises(ValueError):
+                ranked_endpoint_score(np.zeros(shape), paths, [True])
+        for p in ([[0.7, 0.3]], [[0.7, np.nan]], [[0, 2]], [0.9], [["0", "1"]]):
+            with self.assertRaises(ValueError):
+                ranked_endpoint_score(np.zeros((1, 2, 2)), paths, [True], confidence=p)
 
 
 class EndpointTests(unittest.TestCase):

@@ -265,30 +265,68 @@ def endpoint_score(predicted, reference, eligible, *, confidence=None):
     A move has net displacement >= 450. A hit has endpoint error <= 450.
     Optional confidence is one probability of a hit per route.
     """
+    xy = np.asarray(predicted, float)
+    if xy.ndim != 2:
+        raise ValueError("Supply one endpoint per route")
+    p = None
+    if confidence is not None:
+        p = np.asarray(confidence)
+        if p.shape != (len(xy),):
+            raise ValueError("Supply one confidence per route")
+        p = p[:, None]
+    result = ranked_endpoint_score(xy[:, None], reference, eligible, confidence=p)
+    row = result["by_budget"][0]
+    del row["options"]
+    return row
+
+
+def ranked_endpoint_score(predicted, reference, eligible, *, confidence=None):
+    """Score ordered endpoints shaped [route, option, 2] at each option count.
+
+    Only the start and end of each reference path are required. Each route
+    counts once per budget, even when several options hit within 450 units.
+    Optional confidence[route, k-1] is the probability that at least one
+    of the first k positions hits. It must be nondecreasing after the first
+    return. Empty and duplicate options still consume a slot.
+    """
     paths = np.asarray(reference, float)
     xy = np.asarray(predicted, float)
     mask = _mask(eligible)
     if (
         paths.ndim != 3 or paths.shape[1] < 2 or paths.shape[2] != 2
-        or xy.shape != (len(paths), 2) or mask.shape != (len(paths),)
+        or xy.ndim != 3 or not xy.shape[1] or xy.shape[2] != 2
+        or len(xy) != len(paths) or mask.shape != (len(paths),)
     ):
-        raise ValueError("Supply one endpoint, reference path and eligibility flag per route")
+        raise ValueError("Supply ranked endpoints, one reference path and one flag per route")
     start, end = paths[:, 0], paths[:, -1]
     if not mask.any() or not np.isfinite(start[mask]).all() or not np.isfinite(end[mask]).all():
         raise ValueError("Select at least one route with finite start and end positions")
-    returned = mask & np.isfinite(xy).all(-1)
-    hit = np.zeros_like(mask)
-    hit[returned] = np.linalg.norm(xy[returned] - end[returned], axis=-1) <= 450
     moving = np.zeros_like(mask)
     moving[mask] = np.linalg.norm(end[mask] - start[mask], axis=-1) >= 450
-    p = None
+    probs = None
     if confidence is not None:
-        p = np.asarray(confidence)
-        if p.shape != mask.shape or p.dtype.kind not in "iuf":
-            raise ValueError("Supply one numeric confidence per route")
-        p = p.astype(float)
-        if not ((p[returned] >= 0) & (p[returned] <= 1)).all():
+        probs = np.asarray(confidence)
+        if probs.shape != xy.shape[:2] or probs.dtype.kind not in "iuf":
+            raise ValueError("Supply numeric confidence for each route and budget")
+        probs = probs.astype(float)
+    returned = np.zeros_like(mask)
+    hit = np.zeros_like(mask)
+    rows = []
+    for index, option in enumerate(xy.swapaxes(0, 1)):
+        valid = mask & np.isfinite(option).all(-1)
+        hit[valid] |= np.linalg.norm(option[valid] - end[valid], axis=-1) <= 450
+        p = None if probs is None else probs[:, index]
+        if p is not None and index and (p[returned] < probs[returned, index - 1]).any():
+            raise ValueError("Cumulative confidence cannot decrease as options are added")
+        returned |= valid
+        if p is not None and not ((p[returned] >= 0) & (p[returned] <= 1)).all():
             raise ValueError("Returned positions require finite confidence in [0, 1]")
+        stats = _endpoint_report(mask, moving, returned, hit, p)
+        rows.append(dict(options=index + 1, **stats))
+    return dict(eligible=int(mask.sum()), by_budget=rows)
+
+
+def _endpoint_report(mask, moving, returned, hit, p):
 
     def report(selected):
         count = int(selected.sum())
