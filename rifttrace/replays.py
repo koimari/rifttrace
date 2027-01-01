@@ -1,4 +1,4 @@
-"""Find likely repeats of a replay badge for human review before tracking."""
+"""Locate repeated replay badges or gaps in a live overlay for review before tracking."""
 
 import argparse
 import sys
@@ -21,7 +21,7 @@ def match(frames, examples):
 
     templates, contrast = normalize(examples)
     if (contrast < 15).any():
-        raise ValueError("Low contrast in replay example. Check the time and crop.")
+        raise ValueError("Low contrast in overlay example. Check the time and crop.")
     pixels, scale = normalize(frames)
     similarity = (pixels @ templates.T) / pixels.shape[1]
     return (scale[:, 0] >= 15) & (similarity.max(axis=1) >= 0.85)
@@ -41,11 +41,12 @@ def intervals(flags):
     return spans
 
 
-def scan(video, box, times, start=0.0, end=None, *, example_video=None):
+def scan(video, box, times, start=0.0, end=None, *, example_video=None, missing=False):
     """Find intervals in video. Read times from example_video if supplied.
 
-    Both recordings use the same badge rectangle in source pixels.
+    Both recordings use the same overlay rectangle in source pixels.
     The scan window and returned intervals always refer to video.
+    With missing=True, find sustained absences of all supplied live examples.
     """
     video = Path(video).resolve()
     info = probe_video(video)
@@ -60,7 +61,7 @@ def scan(video, box, times, start=0.0, end=None, *, example_video=None):
     if min(x, y) < 0 or min(w, h) < 8 or any(
         x + w > frame.width or y + h > frame.height for frame in (info, example)
     ):
-        raise ValueError("Badge must fit in each frame and measure at least 8 by 8 pixels.")
+        raise ValueError("Badge or live overlay must fit in each frame and measure at least 8 by 8 pixels.")
     roi = dict(x=x, y=y, w=w, h=h)
 
     def batches(path, lo, hi):
@@ -78,7 +79,8 @@ def scan(video, box, times, start=0.0, end=None, *, example_video=None):
     templates = np.stack(examples)
     flags = []
     for frames in batches(video, start, end):
-        flags.extend(match(frames, templates).tolist())
+        matches = match(frames, templates)
+        flags.extend((~matches if missing else matches).tolist())
     if not flags or len(flags) < (end - start) * 10 - 2:
         raise RuntimeError("Video ended before the requested scan finished.")
     return [(start + a / 10, min(end, start + b / 10)) for a, b in intervals(flags)]
@@ -89,15 +91,22 @@ def main(argv=None):
     parser.add_argument("video", type=Path)
     parser.add_argument(
         "--example-video", type=Path,
-        help="Read all badge examples from another recording with the same overlay layout.",
+        help="Read all examples from another recording with the same overlay layout.",
     )
-    parser.add_argument(
+    examples = parser.add_mutually_exclusive_group(required=True)
+    examples.add_argument(
         "--at",
         type=float,
         action="append",
-        required=True,
         help="Badge time in seconds in the example recording or, by default, the video "
              "being scanned. Repeat for other designs at the same location.",
+    )
+    examples.add_argument(
+        "--live-at",
+        type=float,
+        action="append",
+        help="Time in seconds showing a fixed live overlay. Repeat for other live designs. "
+             "List intervals where none match, for manual review only.",
     )
     parser.add_argument(
         "--roi",
@@ -105,17 +114,26 @@ def main(argv=None):
         nargs=4,
         required=True,
         metavar=("X", "Y", "W", "H"),
-        help="Rectangle around the badge in source pixels, measured from the top left.",
+        help="Rectangle around the overlay in source pixels, measured from the top left.",
     )
     parser.add_argument("--start", type=float, default=0)
     parser.add_argument("--end", type=float)
     args = parser.parse_args(argv)
     try:
         spans = scan(
-            args.video, args.roi, args.at, args.start, args.end, example_video=args.example_video
+            args.video, args.roi, args.at or args.live_at, args.start, args.end,
+            example_video=args.example_video, missing=args.live_at is not None,
         )
     except ValueError as exc:
         parser.error(str(exc))
+    if args.live_at is not None:
+        if not spans:
+            print("No sustained gaps in the live overlay.", file=sys.stderr)
+            return
+        print("Review live overlay gaps (start and end in video seconds).", file=sys.stderr)
+        for lo, hi in spans:
+            print(round(lo, 3), round(hi, 3))
+        return
     if not spans:
         print("No sustained matches. Check the badge crop and example time.", file=sys.stderr)
         return

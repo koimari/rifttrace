@@ -44,6 +44,20 @@ The scanner prints suggested `--exclude` arguments in video seconds. It leaves y
 
 The scan compares grayscale crops at 10 Hz using normalized cross-correlation. It requires at least 15 gray levels of standard deviation in each crop and a correlation of at least 0.85 for five consecutive samples. It joins qualifying runs separated by up to three samples. This detects recurring artwork and cannot determine which game time the minimap shows.
 
+### Finding gaps in the live overlay
+
+Some replays have a different sponsor graphic or no replay badge at all. If a small, static part of the scoreboard disappears during replays, use it as a reference. Pick a symbol that stays in place throughout live play. Keep the clock digits, scores and player names outside the rectangle.
+
+Suppose a symbol is visible at second 120, at pixel (948, 24) in a 1920 × 1080 recording. To review the next five minutes, run
+
+```sh
+python -m rifttrace.replays game.mp4 --live-at 120 --roi 948 24 24 36 --start 120 --end 420
+```
+
+Each output line contains two video times in seconds. For example, `207.1 227.8` means the symbol disappeared at 207.1 and the gap ends just before 227.8. Review the main minimap and any inset at those times. A missing symbol can also mean a scoreboard redesign, an animation or a cut to a player camera. If the whole window appears missing, check your example and crop first.
+
+Repeat `--live-at` for alternative live designs in the same spot. A frame must miss **all** examples to count toward a gap. The same half-second minimum and three-sample joining rule apply. You can use `--example-video` with this mode. Run `--at` separately to find replay badges. Only badge scans print suggested `--exclude` arguments.
+
 ### Marking known replays
 
 Use the video player's timeline, including when you set `--start`. This example tracks the minute beginning at 300 seconds, with two replay intervals.

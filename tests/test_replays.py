@@ -91,6 +91,58 @@ class ReplayTests(unittest.TestCase):
             )
             spans = replays.scan(path, (8, 10, 32, 32), [0.8])
             self.assertEqual(spans, [(0.5, 1.2), (3.0, 4.2)])
+            # The three-frame return at 2.0 s is short enough to bridge.
+            missing = replays.scan(path, (8, 10, 32, 32), [0.8], missing=True)
+            self.assertEqual(missing, [(0, 0.5), (1.2, 3.0), (4.2, 5.0)])
+
+    def test_missing_live_overlay_accepts_any_design_across_batches(self):
+        def batches(path, roi, target_fps, start_s, end_s, **kwargs):
+            if start_s == 2:
+                chunks = [[self.badge]]
+            elif start_s == 4:
+                chunks = [[self.other]]
+            else:
+                blank = np.zeros_like(self.badge)
+                chunks = [[self.badge] * 5 + [blank] * 3, [blank] * 2 + [self.other] * 5]
+            for chunk in chunks:
+                yield None, None, np.repeat(np.stack(chunk)[..., None], 3, axis=3)
+
+        with (
+            patch.object(replays, "probe_video") as probe,
+            patch.object(replays, "iter_minimap_batches", side_effect=batches),
+        ):
+            probe.return_value = SimpleNamespace(width=64, height=64, duration_s=40)
+            spans = replays.scan(
+                "game.mp4", (0, 0, 32, 32), [2, 4], 10, 11.5,
+                example_video="earlier.mp4", missing=True,
+            )
+            self.assertEqual(spans, [(10.5, 11.0)])
+
+    def test_missing_overlay_cli_only_lists_review_times(self):
+        argv = ["game.mp4", "--live-at", "12", "--live-at", "18", "--roi", "8", "8", "32", "32"]
+        with (
+            patch.object(replays, "scan", return_value=[(13.1, 16.7)]) as scan,
+            contextlib.redirect_stdout(io.StringIO()) as out,
+            contextlib.redirect_stderr(io.StringIO()) as err,
+        ):
+            replays.main(argv)
+        self.assertTrue(scan.call_args.kwargs["missing"])
+        self.assertEqual(scan.call_args.args[2], [12, 18])
+        self.assertEqual(out.getvalue().strip(), "13.1 16.7")
+        self.assertIn("review", err.getvalue().lower())
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            replays.main(argv + ["--at", "21"])
+
+    def test_short_absences_do_not_create_a_long_gap(self):
+        # Four-frame matches and absences are both too short to report.
+        images = np.stack(([self.badge] * 4 + [self.other] * 4) * 3)
+        batch = np.repeat(images[..., None], 3, axis=3)
+        with (
+            patch.object(replays, "probe_video") as probe,
+            patch.object(replays, "iter_minimap_batches", return_value=[(None, None, batch)]),
+        ):
+            probe.return_value = SimpleNamespace(width=64, height=64, duration_s=2.4)
+            self.assertEqual(replays.scan("game.mp4", (0, 0, 32, 32), [0], missing=True), [])
 
     def test_separate_example_and_scan_timelines(self):
         target = Path("game.mkv").resolve()
