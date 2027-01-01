@@ -30,6 +30,7 @@ The first command downloads the map and portraits from Riot. The second reads th
 | To… | Use |
 | --- | --- |
 | Check one minute of video | `--start 300 --end 360` in video seconds |
+| [Include the first and last 300 ms](docs/model.md#short-clips) | `--include-edges` repeats the current frame when a neighbor is outside the clip |
 | [Keep replays out of calibration and tracking](docs/model.md#marking-known-replays) | `--exclude 315 327.5` in video seconds. Repeat for each replay. |
 | Sample twice per second | `--hz 2` |
 | Specify a minimap manually | Replace `--map assets/map11.png` with `--roi X Y WIDTH HEIGHT` in pixels |

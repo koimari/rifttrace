@@ -96,6 +96,10 @@ def main():
         help="Mark a replay unavailable in absolute video seconds [START, END). Repeat as needed.",
     )
     parser.add_argument("--hz", type=int, choices=(2, 10), default=10)
+    parser.add_argument(
+        "--include-edges", action="store_true",
+        help="Try the first and last three frames by repeating the center for missing context.",
+    )
     recovery = parser.add_mutually_exclusive_group()
     recovery.add_argument(
         "--estimate-gaps",
@@ -143,7 +147,8 @@ def main():
     )
     model.eval()
     peaks, fis, n, *_ = extract_candidates(
-        model, True, device, video, players, roi, args.start, end, bg, exclude=args.exclude
+        model, True, device, video, players, roi, args.start, end, bg, exclude=args.exclude,
+        include_edges=args.include_edges,
     )
     xy, score = track(peaks, fis)
     kind = np.isfinite(xy[..., 0]).astype(np.uint8)

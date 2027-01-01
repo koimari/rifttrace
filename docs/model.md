@@ -596,9 +596,21 @@ The most probable column must match exactly. Ties favor the lowest column. Read 
 
 Leave a missing row entirely NaN. It counts against accuracy and contributes to `log_loss` through a fixed `fallback` vector. By default every column has equal probability, so no arrival gets just 1/401 in this example. For comparisons, estimate one fallback on separate training games and reuse it across models. Both losses use natural logs with a probability floor of `1e-12`. The `returned_log_loss` excludes missing rows and is `None` when all are missing.
 
+## Short clips
+
+By default the first and last three frames of a recording or selected time window are unavailable. On a six-second clip, that removes 10% of the samples before tracking starts. To run the detector on those frames too, add `--include-edges`.
+
+```sh
+rifttrace game.mp4 examples/roster.json --icons assets --map assets/map11.png --start 120 --end 126 --include-edges --out play.parquet
+```
+
+When a neighbor 300 ms away falls outside the window, the detector sees the current frame in its place. This repeats an input image only. Output times stay unchanged, and excluded replays remain unavailable. You can use the option independently of gap recovery. At 2 Hz the engine still processes the full 10 Hz sequence before sampling the output.
+
+Extra context at the beginning can change later tracking decisions. Check short clips against the video, especially where icons overlap. Confidence bands are unchanged and have no separate calibration for these frames.
+
 ## Limits
 
-- A broadcast replay can preserve the minimap while showing earlier action. Check the scoreboard, clock and replay indicator before using a track for event timing. Retain these failures in the all-time denominator. The first and last three frames have insufficient temporal context.
+- A broadcast replay can preserve the minimap while showing earlier action. Check the scoreboard, clock and replay indicator before using a track for event timing. Retain these failures in the all-time denominator.
 - Player POV and fog of war hide opponents. Leave gap recovery off for these recordings. Even detected positions can be false positives.
 - CPU inference can be slow. The engine buffers candidates for the selected window and uses RAM proportional to its length. Split multi-game recordings before use.
 - The tracker uses future evidence, including full-recording background estimation. Never use offline tracks as causal inputs to a live forecast without rebuilding them from the video prefix.

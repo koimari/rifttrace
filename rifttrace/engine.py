@@ -774,6 +774,7 @@ def extract_candidates(
     reid_weight=0.35,
     sync_for_timing=False,
     exclude=(),
+    include_edges=False,
 ):
     """Extract peaks outside the given half-open intervals in absolute video seconds."""
     teams_np = np.array(
@@ -811,7 +812,12 @@ def extract_candidates(
     gate = _calibrate_gate(vod_path, roi, start_s, end_s, bg_bgr_260, exclude=exclude)
 
     t_pipe = time.perf_counter()
-    ring: deque[tuple[int, torch.Tensor, bool]] = deque()
+    ring: deque[tuple[int, torch.Tensor, bool]] = deque(maxlen=2 * DT_FRAMES + 1)
+    # Padding fails the live-neighbor check, so the real center supplies
+    # its own missing context, just as it does at a marked replay.
+    padding = (-1, bg_t[0], False)
+    if include_edges:
+        ring.extend([padding] * DT_FRAMES)
     live_fis: list[int] = []
     chunks = []
     total_frames_decoded = 0
@@ -840,49 +846,53 @@ def extract_candidates(
         backend="auto",
     )
 
-    while True:
-        td0 = time.perf_counter()
-        try:
-            fis, _, batch_bgr = next(batch_iter)
-        except StopIteration:
+    def decoded_batches():
+        nonlocal total_frames_decoded
+        while True:
+            td0 = time.perf_counter()
+            try:
+                fis, _, batch_bgr = next(batch_iter)
+            except StopIteration:
+                timings["decode_wait"] += time.perf_counter() - td0
+                break
             timings["decode_wait"] += time.perf_counter() - td0
-            break
-        timings["decode_wait"] += time.perf_counter() - td0
 
-        tg0 = time.perf_counter()
-        is_live = gate.is_live_batch(batch_bgr)
-        if exclude:
-            # Use the export clock to avoid floating-point drift at replay boundaries.
-            seconds = (round(start_s * 1000) + np.asarray(fis) * 100) / 1000
-            for lo, hi in exclude:
-                is_live &= ~((seconds >= lo) & (seconds < hi))
-        timings["gate"] += time.perf_counter() - tg0
+            tg0 = time.perf_counter()
+            is_live = gate.is_live_batch(batch_bgr)
+            if exclude:
+                # Use the export clock to avoid floating-point drift at replay boundaries.
+                seconds = (round(start_s * 1000) + np.asarray(fis) * 100) / 1000
+                for lo, hi in exclude:
+                    is_live &= ~((seconds >= lo) & (seconds < hi))
+            timings["gate"] += time.perf_counter() - tg0
 
-        n_b = len(fis)
-        total_frames_decoded += n_b
+            n_b = len(fis)
+            total_frames_decoded += n_b
 
-        tu0 = time.perf_counter()
-        if isinstance(batch_bgr, np.ndarray):
-            raw_np = batch_bgr
-        else:
-            raw_np = np.stack(batch_bgr, axis=0)
-        batch_u8 = torch.from_numpy(raw_np).to(
-            device, non_blocking=True
-        )  # (N, 260, 260, 3) uint8 BGR
-        batch_f = batch_u8.flip(-1).permute(0, 3, 1, 2).float()
-        if batch_f.shape[-2] != DET_SIZE or batch_f.shape[-1] != DET_SIZE:
-            batch_f = F.interpolate(batch_f, size=(DET_SIZE, DET_SIZE), mode="area")
-        batch_gpu = (batch_f.half() if device.type == "cuda" else batch_f) * (1.0 / 255.0)
-        timings["upload"] += time.perf_counter() - tu0
+            tu0 = time.perf_counter()
+            if isinstance(batch_bgr, np.ndarray):
+                raw_np = batch_bgr
+            else:
+                raw_np = np.stack(batch_bgr, axis=0)
+            batch_u8 = torch.from_numpy(raw_np).to(
+                device, non_blocking=True
+            )  # (N, 260, 260, 3) uint8 BGR
+            batch_f = batch_u8.flip(-1).permute(0, 3, 1, 2).float()
+            if batch_f.shape[-2] != DET_SIZE or batch_f.shape[-1] != DET_SIZE:
+                batch_f = F.interpolate(batch_f, size=(DET_SIZE, DET_SIZE), mode="area")
+            batch_gpu = (batch_f.half() if device.type == "cuda" else batch_f) * (1.0 / 255.0)
+            timings["upload"] += time.perf_counter() - tu0
+            yield zip(fis, batch_gpu, is_live, strict=True)
 
+        if include_edges:
+            # Flush trailing centers without advancing the decoder clock.
+            yield [padding] * DT_FRAMES
+
+    for samples in decoded_batches():
         chunk_clips: list[torch.Tensor] = []
         chunk_fis: list[int] = []
-        for i in range(n_b):
-            fi = int(fis[i])
-            live_ok = bool(is_live[i])
-            ring.append((fi, batch_gpu[i], live_ok))
-            if len(ring) > 2 * DT_FRAMES + 1:
-                ring.popleft()
+        for fi, image, live_ok in samples:
+            ring.append((int(fi), image, bool(live_ok)))
             if len(ring) != 2 * DT_FRAMES + 1:
                 continue
             c_fi, c_t, c_live = ring[DT_FRAMES]
