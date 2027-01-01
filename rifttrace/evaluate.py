@@ -94,6 +94,31 @@ def _align(table, times):
     return xy, confidence, source
 
 
+def _reference_support(times, alive, fight):
+    """Count endpoints and complete one-second paths independently of the export."""
+    horizons = (1, 2, 3, 5, 10)
+    result = {}
+    paths = alive.copy()
+    for seconds in range(1, max(horizons) + 1):
+        # Work backwards from each end time. A missing intermediate sample
+        # rules out longer paths ending here but may still allow an endpoint pair.
+        wanted = times - seconds * 1000
+        start = np.searchsorted(times, wanted)
+        paired = times[start] == wanted
+        endpoints = alive & paired[:, None] & alive[start]
+        paths &= endpoints
+        if seconds in horizons:
+            fighting = fight[start]
+            result[f"{seconds}s"] = dict(
+                time_pairs=int(paired.sum()),
+                endpoints=int(endpoints.sum()),
+                paths=int(paths.sum()),
+                fight_start_endpoints=int((endpoints & fighting).sum()),
+                fight_start_paths=int((paths & fighting).sum()),
+            )
+    return result
+
+
 def _confidence_summary(stats):
     return dict(
         accuracy=stats["returned_accuracy"],
@@ -175,6 +200,7 @@ def evaluate(table, reference, *, baseline=None, block_seconds=None):
 
     return dict(
         reference_ticks=len(times),
+        reference_support=_reference_support(times, alive, fight),
         all=report(alive),
         clusters=report(cluster_mask(target, alive, teams)),
         fight=report(fight),
@@ -191,7 +217,8 @@ def main(argv=None):
         help="Estimate 95%% intervals for coverage and shared log loss vs --baseline.",
     )
     parser.add_argument(
-        "--json", action="store_true", help="Include nearby errors and confidence by source"
+        "--json", action="store_true",
+        help="Include reference path counts, nearby errors and confidence by source",
     )
     args = parser.parse_args(argv)
     try:

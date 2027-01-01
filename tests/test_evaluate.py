@@ -44,6 +44,41 @@ class EvaluationTests(unittest.TestCase):
         self.csv.write_text("\n".join([header or self.header, *rows]), encoding="utf-8-sig")
         return evaluate(self.table, self.csv)
 
+    def test_reference_support_keeps_sparse_endpoints_and_requires_each_step(self):
+        # Reference extends beyond the export. One fighter is dead at 2s, all lack 5s.
+        rows = []
+        for t in (6, 1, 4, 2, 3):
+            for i, row in enumerate(self.rows):
+                fields = row.split(",")
+                fields[0] = str(t * 1000)
+                if t == 2 and i == 0:
+                    fields[3:] = ["0", "", "", "0"]
+                rows.append(",".join(fields))
+        support = self.run_rows(rows)["reference_support"]
+        self.assertEqual(list(support), ["1s", "2s", "3s", "5s", "10s"])
+        self.assertEqual(support["1s"]["paths"], 28)
+        self.assertEqual(support["2s"]["endpoints"], 29)
+        self.assertEqual(support["2s"]["paths"], 18)
+        self.assertEqual(support["2s"]["fight_start_paths"], 4)
+        self.assertEqual(support["5s"], dict(
+            time_pairs=1, endpoints=10, paths=0, fight_start_endpoints=3, fight_start_paths=0
+        ))
+        self.assertFalse(any(support["10s"].values()))
+
+    def test_reference_support_uses_exact_offsets_and_start_fight_flags(self):
+        rows = []
+        for t in (4000, 4500, 5000, 6000, 14001, 2**63 - 1):
+            for row in self.rows:
+                fields = row.split(",")
+                fields[0] = str(t)
+                if t != 4000:
+                    fields[-1] = "0"
+                rows.append(",".join(fields))
+        support = self.run_rows(rows)["reference_support"]
+        self.assertEqual(support["2s"]["fight_start_paths"], 3)
+        self.assertEqual(support["2s"]["paths"], 10)
+        self.assertEqual(support["10s"]["time_pairs"], 0)
+
     def test_450_boundary_identity_order_and_annotated_fight(self):
         r = self.run_rows(self.rows[::-1])
         self.assertEqual((r["all"]["eligible"], r["all"]["correct"]), (10, 8))

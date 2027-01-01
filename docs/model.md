@@ -301,6 +301,19 @@ For custom subsets, use [metrics.score](../rifttrace/metrics.py) with two aligne
 
 Use `True` or `False` for every entry in the eligibility and living-player masks. Numeric zeros and ones also work. Resolve unknown mask values before scoring. For example, a missing prediction for a living champion still needs `eligible=True` and NaN coordinates. Fixed-distance comparisons require a single finite, nonnegative radius.
 
+### Can I score a full path?
+
+Read `reference_support` in the evaluator’s JSON report. It counts what your annotations cover at 1, 2, 3, 5 and 10 seconds. If you have ten living players at 0 and 5 seconds and no annotations between them, the `5s` entry has one time pair, ten endpoints and zero paths.
+
+| Field | What it counts |
+| --- | --- |
+| `time_pairs` | Pairs of annotated video timestamps exactly the requested duration apart. |
+| `endpoints` | Player windows with the same champion alive at both ends. |
+| `paths` | Those windows with a living reference for that champion at every one-second step from the start. |
+| `fight_start_endpoints`, `fight_start_paths` | The corresponding player windows marked `in_fight` at the start. Both are zero if the column is absent. |
+
+Every timestamp can start a window, so windows can overlap. Missing predictions and the export’s time range leave these counts unchanged. Check game-clock continuity, replays and cuts separately before scoring a forecast. Even a complete sequence of video timestamps can span a pause.
+
 ### Scoring a teamfight
 
 Keep all ten champions in the arrays. For example, a support in a fight might be mistaken for a nearby teammate who is outside the fight. Use `eligible` to select whose predictions to score and `alive` to tell the swap check which reference positions to consider.

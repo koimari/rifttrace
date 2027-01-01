@@ -129,6 +129,8 @@ python -m rifttrace.evaluate paths.parquet reference.csv
 
 The [report](docs/model.md#scoring-another-game) counts misses and scores annotated fights separately. Add `--json` to compare confidence with accuracy for detections, interpolations and held positions. You can also [check whether two tracks traded places](docs/model.md#did-two-tracks-trade-places).
 
+Before testing a forecast, [check how many paths you can score](docs/model.md#can-i-score-a-full-path). Two annotations five seconds apart let you check the destination. To check the route, you also need the four seconds in between.
+
 Did gap recovery help? [Compare two runs](docs/model.md#did-gap-recovery-help) on the same players and timestamps. The report shows positions gained and lost, including during fights. It also compares log loss where both runs returned a position. Lower is better, with a steep penalty for confident mistakes.
 
 ```sh
