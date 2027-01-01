@@ -5,7 +5,47 @@ import unittest
 
 import numpy as np
 
-from rifttrace.metrics import calibration, group_score, paired_score, score
+from rifttrace.metrics import calibration, group_score, paired_loss_interval, paired_score, score
+
+
+class PairedLossTests(unittest.TestCase):
+    def test_shared_calls_keep_both_predictions_and_their_own_outcomes(self):
+        target = np.zeros((3, 2, 2))
+        before = target.copy()
+        after = target.copy()
+        before[0, 0, 0] = 451
+        after[1, 0, 0] = 451
+        before[2, 0] = np.nan
+        after[0, 1] = np.nan
+        eligible = np.array([[1, 1], [1, 0], [1, 1]])
+        p = np.array([[0.75, 0.9], [0.5, 0.9], [np.nan, 0.5]])
+        q = np.array([[0.5, np.nan], [0.75, 0.9], [0.9, 0.5]])
+        stats = paired_loss_interval(before, after, target, eligible, [1, 2, 2], p, q)
+        self.assertEqual(stats["shared"], 3)
+        self.assertAlmostEqual(stats["log_loss_change"], 0.0)
+        self.assertAlmostEqual(stats["lower"], -np.log(2))
+        self.assertAlmostEqual(stats["upper"], np.log(2) / 2)
+        self.assertEqual(stats["valid_draws"], 5000)
+
+    def test_no_shared_calls_or_only_one_block(self):
+        target = np.zeros((2, 1, 2))
+        after = np.full_like(target, np.nan)
+        args = (target, after, target, [[1], [1]], [0, 1], [[1], [1]], [[0], [0]])
+        empty = paired_loss_interval(*args)
+        self.assertEqual(empty["shared"], 0)
+        self.assertIsNone(empty["log_loss_change"])
+        self.assertIsNone(empty["lower"])
+        after[1] = 0
+        one = paired_loss_interval(*args)
+        self.assertAlmostEqual(one["log_loss_change"], -np.log(1e-12))
+        self.assertEqual(one["contributing_blocks"], 1)
+        self.assertIsNone(one["upper"])
+
+    def test_invalid_shared_probability(self):
+        target = np.zeros((1, 1, 2))
+        for bad in ([[np.nan]], [[1.1]], [0.4]):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "[Cc]onfidence"):
+                paired_loss_interval(target, target, target, [[True]], [1], bad, [[0.2]])
 
 
 class InputTests(unittest.TestCase):

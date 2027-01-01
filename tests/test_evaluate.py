@@ -251,6 +251,9 @@ class EvaluationTests(unittest.TestCase):
             interval = pair.pop("interval")
             self.assertEqual(interval["block_seconds"], 1)
             self.assertEqual(interval["blocks"], 2)
+            loss = interval["shared_log_loss"]
+            self.assertEqual(loss["shared"], 0)
+            self.assertIsNone(loss["log_loss_change"])
             self.assertEqual(interval["coverage_change"], pair["coverage_change"])
             if key == "fight":
                 self.assertEqual(interval["contributing_blocks"], 1)
@@ -284,11 +287,29 @@ class EvaluationTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as s:
             main(args)
         self.assertIn("95% block interval +0.00 to +0.00 percentage points", s.getvalue())
+        self.assertIn("Log loss change +0.0000 nats", s.getvalue())
+        # The reference at 900 ms precedes both exports. Only the second
+        # block contributes a shared confidence observation.
+        self.assertIn("Log loss change +0.0000 nats   95% block interval unavailable", s.getvalue())
+        self.assertIn("Contributing blocks 1/2", s.getvalue())
         self.assertIn("Contributing blocks 2/2", s.getvalue())
         with contextlib.redirect_stdout(io.StringIO()) as s:
             main([*args, "--block-seconds", "60"])
         self.assertIn("95% block interval unavailable", s.getvalue())
         self.assertIn("Contributing blocks 1/1", s.getvalue())
+
+    def test_shared_loss_interval_spans_two_returning_blocks(self):
+        rows = self.table.to_pylist()
+        for row in rows:
+            row["video_ms"] -= 100
+        pq.write_table(pa.Table.from_pylist(rows, schema=self.table.schema), self.path)
+        self.run_rows([row.replace("1000,", f"{t},", 1)
+                       for t in (900, 1100) for row in self.rows])
+        args = [str(self.path), str(self.csv), "--baseline", str(self.path), "--block-seconds", "1"]
+        with contextlib.redirect_stdout(io.StringIO()) as s:
+            main(args)
+        self.assertIn("95% block interval +0.0000 to +0.0000 nats", s.getvalue())
+        self.assertIn("Contributing blocks 2/2", s.getvalue())
 
     def test_command(self):
         expected = self.run_rows(self.rows)

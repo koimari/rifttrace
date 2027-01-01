@@ -8,7 +8,15 @@ from pathlib import Path
 import numpy as np
 import pyarrow.parquet as pq
 
-from .metrics import calibration, cluster_mask, group_score, paired_interval, paired_score, score
+from .metrics import (
+    calibration,
+    cluster_mask,
+    group_score,
+    paired_interval,
+    paired_loss_interval,
+    paired_score,
+    score,
+)
 from .summary import summarize
 
 
@@ -135,6 +143,9 @@ def evaluate(table, reference, *, baseline=None, block_seconds=None):
             if block_seconds is not None:
                 result["paired"]["interval"] = dict(
                     block_seconds=block_seconds,
+                    shared_log_loss=paired_loss_interval(
+                        before, xy, target, mask, blocks, before_confidence, confidence
+                    ),
                     **paired_interval(before, xy, target, mask, blocks),
                 )
             common = shared & mask
@@ -177,7 +188,7 @@ def main(argv=None):
     parser.add_argument("--baseline", type=Path, help="Compare against an earlier Parquet export")
     parser.add_argument(
         "--block-seconds", type=int,
-        help="Estimate a 95%% interval for the change vs --baseline using whole video blocks.",
+        help="Estimate 95%% intervals for coverage and shared log loss vs --baseline.",
     )
     parser.add_argument(
         "--json", action="store_true", help="Include nearby errors and confidence by source"
@@ -235,6 +246,16 @@ def main(argv=None):
                     f"   Log loss   Baseline {shared['baseline_log_loss']:.4f}"
                     f"   Candidate {shared['candidate_log_loss']:.4f}"
                 )
+                if "interval" in pair:
+                    loss = pair["interval"]["shared_log_loss"]
+                    bounds = "unavailable"
+                    if loss["lower"] is not None:
+                        bounds = f"{loss['lower']:+.4f} to {loss['upper']:+.4f} nats"
+                    print(
+                        f"  Log loss change {loss['log_loss_change']:+.4f} nats"
+                        f"   95% block interval {bounds}"
+                        f"   Contributing blocks {loss['contributing_blocks']}/{loss['blocks']}"
+                    )
             else:
                 print("  Shared returns 0   Log loss unavailable")
     c = result["all"]["confidence"]

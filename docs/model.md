@@ -408,14 +408,23 @@ python -m rifttrace.evaluate refined.parquet reference.csv --baseline paths.parq
 
 Choose a positive whole number of seconds before inspecting errors. Blocks start at video time zero. With 60-second blocks, annotations at 59.9 and 60.0 seconds belong to different blocks. Only blocks containing reference timestamps enter the resampling. A minute with annotations but no living fighters can contribute to the overall result while adding no fight observations.
 
-The text report shows the 95% interval for the change in percentage points alongside the number of contributing blocks. If the interval includes zero, the sampled blocks support a tie as well. A single contributing block gives no interval. With `--json`, find the bounds as fractions under `paired.interval` in each scored group.
+Read both 95% intervals as candidate minus baseline. A range spanning zero is consistent with a tie on the sampled blocks. A single contributing block gives no interval.
 
-For custom boundaries or entire games, use `paired_interval` with one integer block ID per tick. Keep both runs and every champion together when resampling.
+| Change | Who counts | Better result | JSON bounds |
+| --- | --- | --- | --- |
+| Accuracy | Every eligible player, including misses | Positive | `paired.interval` in fractions |
+| Log loss | Players with a position from both runs at that timestamp | Negative | `paired.interval.shared_log_loss` in nats |
+
+The text report expresses accuracy changes in percentage points. Each run's log loss uses its own confidence and whether its own position was within 450 units of the right player. For example, a minute in which only the candidate finds players contributes to the accuracy interval and contributes no shared predictions to the log loss interval. With no shared predictions the change in loss is undefined. Always check the return counts alongside the intervals.
+
+To test a change to confidence alone, freeze the coordinates and use separate games to fit and evaluate the adjustment. Check that the shared count equals the number of returned positions. Coverage should stay fixed. Compare the log loss interval for annotated fights with the interval for all living players.
+
+For custom boundaries or entire games, use `paired_interval` and `paired_loss_interval` with one integer block ID per tick. Keep both runs and every champion together when resampling.
 
 ```python
 import numpy as np
 
-from rifttrace.metrics import paired_interval
+from rifttrace.metrics import paired_interval, paired_loss_interval
 
 # Four one-minute blocks, two labeled ticks per minute and two champions.
 seconds = np.array([0, 1, 60, 61, 120, 121, 180, 181])
@@ -428,9 +437,17 @@ candidate[-1] = np.nan      # Two misses in a later block
 report = paired_interval(baseline, candidate, reference, eligible, seconds // 60)
 print(report["coverage_change"])       # 0.125 or +12.5 percentage points
 print(report["lower"], report["upper"])  # Includes zero
+
+loss = paired_loss_interval(
+    baseline, candidate, reference, eligible, seconds // 60,
+    baseline_confidence=np.full((8, 2), 0.8),
+    candidate_confidence=np.full((8, 2), 0.9),
+)
+print(loss["shared"])                   # 10 positions, all correct in both runs
+print(round(loss["log_loss_change"], 4))  # -0.1178 nats
 ```
 
-The estimate counts each eligible position once, including misses. For the 95% percentile interval, each of 5,000 draws samples the original number of blocks with replacement and divides the net change in hits by the sampled eligible count. The default seed is 71. Draws with no eligible positions are skipped. Check `valid_draws` and `contributing_blocks` alongside the bounds. The bounds are `None` when fewer than two blocks contribute.
+Each of 5,000 draws samples the original number of blocks with replacement. The accuracy calculation divides the net change in hits by the sampled eligible count. The loss calculation divides the summed loss differences by the sampled shared count. The default seed is 71. Each calculation skips draws with a zero denominator. Check `valid_draws` and `contributing_blocks` alongside the percentile bounds. The bounds are `None` when fewer than two blocks contribute.
 
 Four blocks illustrate the calculation but give little evidence about consistency. Minute blocks describe variation within the supplied footage. To study variation between games, assign a unique block ID to each independent game and report individual game scores too.
 

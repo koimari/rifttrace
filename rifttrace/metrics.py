@@ -188,22 +188,53 @@ def paired_interval(baseline, candidate, reference, eligible, blocks, radius=450
     """
     _, _, mask, _, before = _outcomes(baseline, reference, eligible, radius)
     after = _outcomes(candidate, reference, eligible, radius)[-1]
+    change = after.sum(axis=1) - before.sum(axis=1)
+    return _block_interval(mask, change, blocks, seed, "coverage_change")
+
+
+def paired_loss_interval(
+    baseline, candidate, reference, eligible, blocks, baseline_confidence, candidate_confidence,
+    *, seed=71,
+):
+    """Compare 450-unit hit log loss in nats on shared returns only.
+
+    Inputs are aligned [time, champion, 2] positions, [time, champion]
+    masks and probabilities, and one integer block ID per tick. Each run
+    is scored against its own hit event. Negative change favors the
+    candidate. Use paired_interval separately for coverage including misses.
+    """
+    _, _, _, first, before = _outcomes(baseline, reference, eligible, 450.0)
+    _, _, _, second, after = _outcomes(candidate, reference, eligible, 450.0)
+    shared = first & second
+
+    def losses(confidence, hit):
+        p = _probabilities(confidence, shared)
+        return _log_losses(p, hit[shared])
+
+    delta = np.zeros(shared.shape)
+    delta[shared] = losses(candidate_confidence, after) - losses(baseline_confidence, before)
+    stats = _block_interval(shared, delta.sum(axis=1), blocks, seed, "log_loss_change")
+    return dict(shared=int(shared.sum()), **stats)
+
+
+def _block_interval(mask, tick_change, blocks, seed, statistic):
+    """Resample paired sums and counts together, preserving unequal block sizes."""
     ids = np.asarray(blocks)
     if ids.shape != (len(mask),) or ids.dtype.kind not in "iu":
         raise ValueError("Provide one integer block ID per tick")
     labels, index = np.unique(ids, return_inverse=True)
     count = len(labels)
     total = np.bincount(index, weights=mask.sum(axis=1))
-    change = np.bincount(index, weights=after.sum(axis=1) - before.sum(axis=1))
+    change = np.bincount(index, weights=tick_change)
     active = int(np.count_nonzero(total))
     result = dict(
-        coverage_change=float(change.sum() / total.sum()),
         blocks=count,
         contributing_blocks=active,
         valid_draws=0,
         lower=None,
         upper=None,
     )
+    result[statistic] = float(change.sum() / total.sum()) if active else None
     if active < 2:
         return result
 
@@ -345,11 +376,13 @@ def _departure_steps(paths):
     return np.where(away.any(1), away.argmax(1) + 1, 0)
 
 
-def _binary_log_loss(p, observed):
-    if not len(p):
-        return None
+def _log_losses(p, observed):
     likelihood = np.where(observed, p, 1 - p)
-    return float(np.mean(-np.log(np.maximum(likelihood, 1e-12))))
+    return -np.log(np.maximum(likelihood, 1e-12))
+
+
+def _binary_log_loss(p, observed):
+    return float(_log_losses(p, observed).mean()) if len(p) else None
 
 
 def departure_score(probability, reference, eligible, *, fallback=0.5, by_class=False):
@@ -609,6 +642,16 @@ def group_score(predicted, reference, eligible, radius=450.0):
     )
 
 
+def _probabilities(confidence, valid):
+    values = np.asarray(confidence)
+    if values.shape != valid.shape:
+        raise ValueError("Confidence must match the eligibility mask")
+    p = values[valid].astype(float)
+    if not (np.isfinite(p) & (p >= 0) & (p <= 1)).all():
+        raise ValueError("Returned positions require finite confidence in [0, 1]")
+    return p
+
+
 def calibration(predicted, reference, eligible, confidence):
     """Compare confidence with correctness within 450 units on pre-aligned positions.
 
@@ -620,11 +663,7 @@ def calibration(predicted, reference, eligible, confidence):
     """
     _, _, mask, valid, hit = _outcomes(predicted, reference, eligible, 450.0)
     values = np.asarray(confidence)
-    if values.shape != mask.shape:
-        raise ValueError("Confidence must match the eligibility mask")
-    p = values[valid].astype(float)
-    if not (np.isfinite(p) & (p >= 0) & (p <= 1)).all():
-        raise ValueError("Returned positions require finite confidence in [0, 1]")
+    p = _probabilities(values, valid)
     y = hit[valid]
 
     # Match the export precision so a float32 score of 0.90 enters the top bin.
