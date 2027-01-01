@@ -225,6 +225,32 @@ Both runs get one of three positions right. Recovery finds the first player, los
 
 Read `transitions[before][after]` from baseline to candidate. Each eligible player at each tick counts once. The three states are `correct` (within the radius), `misplaced` (returned outside it) and `missing` (no finite position). The nine counts sum to `eligible`. Multiply `coverage_change` by 100 for the change in percentage points. Use the same comparison on a fighter mask to check for regressions in combat.
 
+### Does the gain depend on one fight?
+
+Ten missed champions during the same fight can share a single cause. To check how sensitive a comparison is to that fight, use `paired_interval` with one integer block ID per tick. Choose blocks before inspecting errors. Keep both runs and every champion together when resampling.
+
+```python
+import numpy as np
+
+from rifttrace.metrics import paired_interval
+
+# Four one-minute blocks, two labeled ticks per minute and two champions.
+seconds = np.array([0, 1, 60, 61, 120, 121, 180, 181])
+reference = np.full((8, 2, 2), 1000.0)
+eligible = np.ones((8, 2), dtype=bool)
+baseline = reference.copy()
+candidate = reference.copy()
+baseline[:2] = np.nan       # Four misses together
+candidate[-1] = np.nan      # Two misses in a later block
+report = paired_interval(baseline, candidate, reference, eligible, seconds // 60)
+print(report["coverage_change"])       # 0.125 or +12.5 percentage points
+print(report["lower"], report["upper"])  # Includes zero
+```
+
+The estimate counts each eligible position once, including misses. For the 95% percentile interval, each of 5,000 draws samples the original number of blocks with replacement and divides the net change in hits by the sampled eligible count. The default seed is 71. Draws with no eligible positions are skipped. Check `valid_draws` and `contributing_blocks` alongside the bounds. The bounds are `None` when fewer than two blocks contribute.
+
+Four blocks illustrate the calculation but give little evidence about consistency. Minute blocks describe variation within the supplied footage. To study variation between games, assign a unique block ID to each independent game and report individual game scores too.
+
 ### Finding crowded moments
 
 If you have reference positions but no fight annotations, `cluster_mask` can find moments when the two teams come together. It links living champions at most 2,000 units apart and selects groups with at least three players from each team. A chain of neighbors can connect players farther apart than 2,000 units. A dead champion cannot connect two groups.

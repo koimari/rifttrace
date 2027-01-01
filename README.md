@@ -91,7 +91,9 @@ A missing position counts as a failure. A correct position must be within **450 
 
 The recovery rows use `--estimate-gaps`. Both games informed development, so these scores do not establish accuracy on new footage or for the experimental refinement. Gap recovery can assign a position to the wrong champion. It is **off by default**. [See counts, failure modes and evaluation protocol](docs/model.md#evaluation).
 
-With reference positions, [compare two runs](docs/model.md#did-gap-recovery-help) to see which gaps recovery filled correctly and which good positions it lost. For teamfight review, [find groups of nearby opponents](docs/model.md#finding-crowded-moments) or use your own fight annotations. Then [score the group together](docs/model.md#was-every-fighter-in-the-right-place). One missing or misplaced player counts against the entire tick.
+With reference positions, [compare two runs](docs/model.md#did-gap-recovery-help) to count the positions each gained and lost. [Check how much the result varies](docs/model.md#does-the-gain-depend-on-one-fight) across minutes or games.
+
+For teamfight review, [find groups of nearby opponents](docs/model.md#finding-crowded-moments) or use your own fight annotations. Then [score the group together](docs/model.md#was-every-fighter-in-the-right-place). One missing or misplaced player counts against the entire tick.
 
 **Check for broadcast replays before using a trace.** A replay can show a perfectly readable minimap from an earlier moment. The tracker can return a high-confidence position at the wrong game time. Compare the broadcast clock and replay indicator with the video timestamp.
 

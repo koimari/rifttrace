@@ -119,6 +119,54 @@ def paired_score(baseline, candidate, reference, eligible, radius=450.0):
     )
 
 
+def paired_interval(baseline, candidate, reference, eligible, blocks, radius=450.0, *, seed=71):
+    """Estimate a 95% bootstrap interval for the change in position coverage.
+
+    Supply an integer block ID per tick. Resample whole blocks with replacement
+    so champions, adjacent ticks and the two predictions stay paired. Each draw
+    uses total hits divided by total eligible positions across its sampled blocks.
+    Draws without eligible positions have no defined coverage and are skipped.
+    With fewer than two contributing blocks the interval is undefined.
+    """
+    _, _, mask, _, before = _outcomes(baseline, reference, eligible, radius)
+    after = _outcomes(candidate, reference, eligible, radius)[-1]
+    ids = np.asarray(blocks)
+    if ids.shape != (len(mask),) or ids.dtype.kind not in "iu":
+        raise ValueError("Provide one integer block ID per tick")
+    labels, index = np.unique(ids, return_inverse=True)
+    count = len(labels)
+    total = np.bincount(index, weights=mask.sum(axis=1))
+    change = np.bincount(index, weights=after.sum(axis=1) - before.sum(axis=1))
+    active = int(np.count_nonzero(total))
+    result = dict(
+        coverage_change=float(change.sum() / total.sum()),
+        blocks=count,
+        contributing_blocks=active,
+        valid_draws=0,
+        lower=None,
+        upper=None,
+    )
+    if active < 2:
+        return result
+
+    rng = np.random.default_rng(seed)
+    # Bound temporary memory even when IDs span many games or short blocks.
+    batch_size = max(1, 250_000 // count)
+    draws = 5_000
+    ratios = []
+    for start in range(0, draws, batch_size):
+        picks = rng.integers(count, size=(min(batch_size, draws - start), count))
+        denominator = total[picks].sum(axis=1)
+        numerator = change[picks].sum(axis=1)
+        valid = denominator > 0
+        ratios.append(numerator[valid] / denominator[valid])
+    changes = np.concatenate(ratios)
+    if changes.size:
+        lower, upper = np.percentile(changes, [2.5, 97.5])
+        result.update(valid_draws=len(changes), lower=float(lower), upper=float(upper))
+    return result
+
+
 def route_score(predicted, reference, eligible, radius=450.0):
     """Score aligned paths with shape [route, step, 2] and a [route] mask.
 
