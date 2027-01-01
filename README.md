@@ -131,7 +131,7 @@ To check movement between two points, [score the whole route](docs/model.md#did-
 
 ## Research
 
-RiftTrace currently reconstructs past movement. Predicting a player's next destination, route and arrival time is a separate research task. A valid forecast must use only information available at the prediction time. If your model proposes several paths, [compare ranked routes](docs/model.md#comparing-several-possible-routes) at the same number of choices.
+RiftTrace currently reconstructs past movement. If you’re testing a forecast model, use only information available at prediction time. The evaluation tools can [score the probability of leaving an area](docs/model.md#will-the-player-leave-this-area) or [compare ranked routes](docs/model.md#comparing-several-possible-routes) at the same number of choices.
 
 ## License
 

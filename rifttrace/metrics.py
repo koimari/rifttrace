@@ -265,11 +265,70 @@ def ranked_route_score(predicted, reference, eligible, radius=450.0):
     return dict(eligible=count, by_budget=rows)
 
 
-def _movement_events(paths):
-    """Return first step numbers, with zero reserved for no event."""
+def _departure_steps(paths):
+    """Return the first step outside the starting radius, or zero for a stay."""
     distance = np.linalg.norm(paths[:, 1:] - paths[:, :1], axis=-1)
     away = distance >= 450
-    departure = np.where(away.any(1), away.argmax(1) + 1, 0)
+    return np.where(away.any(1), away.argmax(1) + 1, 0)
+
+
+def _binary_log_loss(p, observed):
+    if not len(p):
+        return None
+    likelihood = np.where(observed, p, 1 - p)
+    return float(np.mean(-np.log(np.maximum(likelihood, 1e-12))))
+
+
+def departure_score(probability, reference, eligible, *, fallback=0.5):
+    """Score one departure probability per route over the supplied horizon.
+
+    Reference paths have shape [route, step, 2] and include the start.
+    Any later sample at least 450 units from that start counts as a departure.
+    Probabilities of 0.5 or higher call a departure. A NaN is a missing call
+    and never earns a correct decision. Only the full log loss substitutes
+    the fixed fallback probability. Both losses use natural logs.
+    """
+    target = np.asarray(reference, float)
+    p = np.asarray(probability)
+    mask = _mask(eligible)
+    if (
+        target.ndim != 3 or target.shape[1] < 2 or target.shape[2] != 2
+        or mask.shape != (len(target),) or p.shape != mask.shape
+    ):
+        raise ValueError("Supply a start and later samples, one probability and one flag per route")
+    target = target[mask]
+    if not len(target) or not ((target >= 0) & (target <= 14870)).all():
+        raise ValueError("Select complete reference paths in the range 0 through 14870")
+    prior = np.asarray(fallback)
+    if prior.ndim or prior.dtype.kind not in "iuf" or not 0 <= prior <= 1:
+        raise ValueError("Use one fallback probability in [0, 1]")
+    if p.dtype.kind not in "iuf":
+        raise ValueError("Use numeric departure probabilities")
+    p = p[mask].astype(float)
+    returned = ~np.isnan(p)
+    if ((p < 0) | (p > 1)).any():
+        raise ValueError("Use probabilities in [0, 1] or NaN for a missing forecast")
+
+    event = _departure_steps(target) > 0
+    called = returned & (p >= 0.5)
+    hits = int((called & event).sum())
+    stays = int((returned & ~called & ~event).sum())
+    events = int(event.sum())
+    return dict(
+        eligible=len(p), returned=int(returned.sum()), events=events,
+        correct=hits + stays, accuracy=(hits + stays) / len(p),
+        correct_departures=hits, correct_stays=stays,
+        false_departures=int((called & ~event).sum()),
+        recall=hits / events if events else None,
+        fallback=float(prior),
+        log_loss=_binary_log_loss(np.where(returned, p, float(prior)), event),
+        returned_log_loss=_binary_log_loss(p[returned], event[returned]),
+    )
+
+
+def _movement_events(paths):
+    """Return first step numbers, with zero reserved for no event."""
+    departure = _departure_steps(paths)
 
     # The map's upper endpoints belong to the last row and column.
     cells = np.minimum((paths // 1487).astype(int), 9)
@@ -413,7 +472,6 @@ def calibration(predicted, reference, eligible, confidence):
     if not (np.isfinite(p) & (p >= 0) & (p <= 1)).all():
         raise ValueError("Returned positions require finite confidence in [0, 1]")
     y = hit[valid]
-    likelihood = np.where(y, p, 1 - p)
 
     # Match the export precision so a float32 score of 0.90 enters the top bin.
     edges = np.arange(1, 10) / 10
@@ -441,7 +499,7 @@ def calibration(predicted, reference, eligible, confidence):
         returned_accuracy=float(y.mean()) if len(p) else None,
         mean_confidence=float(p.mean()) if len(p) else None,
         brier=float(np.mean((p - y) ** 2)) if len(p) else None,
-        log_loss=float(np.mean(-np.log(np.maximum(likelihood, 1e-12)))) if len(p) else None,
+        log_loss=_binary_log_loss(p, y),
         ece=float(np.abs(totals - hits).sum() / len(p)) if len(p) else None,
         bins=bins,
     )

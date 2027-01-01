@@ -1,12 +1,66 @@
+import json
 import unittest
 
 import numpy as np
 
-from rifttrace.metrics import movement_score
+from rifttrace.metrics import departure_score, movement_score
 
 
 def path(*xs):
     return [[x, 500] for x in xs]
+
+
+class DepartureTests(unittest.TestCase):
+    def test_departure_includes_a_brief_exit_and_boundary(self):
+        routes = [path(0, 450, 0), path(0, 449, 0), path(0, 200, 500)]
+        report = departure_score([0.5, 0.9, 0.1], routes, [True] * 3)
+        self.assertEqual(report["events"], 2)
+        self.assertEqual(report["correct_departures"], 1)
+        self.assertEqual(report["false_departures"], 1)
+        self.assertEqual(report["correct_stays"], 0)
+        self.assertEqual(report["accuracy"], 1 / 3)
+        self.assertEqual(report["recall"], 0.5)
+        self.assertAlmostEqual(report["log_loss"], -np.log(0.5 * 0.1 * 0.1) / 3)
+        self.assertEqual(report["log_loss"], report["returned_log_loss"])
+
+    def test_missing_forecasts_never_get_decision_credit(self):
+        routes = [path(0, 500), path(0, 200), path(0, 500), path(0, 100), path(0, np.nan)]
+        p = [0.8, 0.1, np.nan, np.nan, 1]
+        r = departure_score(p, routes, [1, 1, 1, 1, 0], fallback=0.75)
+        self.assertEqual((r["eligible"], r["returned"], r["correct"]), (4, 2, 2))
+        self.assertEqual((r["correct_stays"], r["correct_departures"]), (1, 1))
+        self.assertEqual(r["accuracy"], 0.5)
+        self.assertEqual(r["recall"], 0.5)
+        self.assertAlmostEqual(r["log_loss"], -np.log(0.8 * 0.9 * 0.75 * 0.25) / 4)
+        self.assertAlmostEqual(r["returned_log_loss"], -np.log(0.8 * 0.9) / 2)
+        self.assertTrue(np.isnan(p[2]))
+
+    def test_no_calls_or_events_and_certain_errors(self):
+        routes = [path(0, 200)]
+        r = departure_score([np.nan], routes, [1])
+        self.assertEqual(r["accuracy"], 0)
+        self.assertIsNone(r["recall"])
+        self.assertIsNone(r["returned_log_loss"])
+        self.assertAlmostEqual(r["log_loss"], np.log(2))
+        json.dumps(r, allow_nan=False)
+        self.assertAlmostEqual(departure_score([1], routes, [1])["log_loss"], -np.log(1e-12))
+
+    def test_invalid_probabilities_and_reference(self):
+        good = [path(0, 450)]
+        for bad in (-0.01, 1.01, np.inf, -np.inf, "0.4", True):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                departure_score([bad], good, [1])
+            with self.assertRaises(ValueError):
+                departure_score([0.5], good, [1], fallback=bad)
+        for value in (np.nan, [0.2]):
+            with self.assertRaises(ValueError):
+                departure_score([0.5], good, [1], fallback=value)
+        for routes in ([path(0)], [path(0, np.nan)], [path(-1, 0)], [path(0, 14871)]):
+            with self.assertRaises(ValueError):
+                departure_score([0.5], routes, [1])
+        for p, mask in (([0.5], [0]), ([0.5], [np.nan]), ([[0.5]], [1]), ([0.5], [1, 0])):
+            with self.assertRaises(ValueError):
+                departure_score(p, good, mask)
 
 
 class MovementTests(unittest.TestCase):

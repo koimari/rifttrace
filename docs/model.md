@@ -449,6 +449,30 @@ Supply paths in forecast order with axes **route, option, step, coordinate**. Fi
 
 At each option count, `returned` counts starts with at least one complete path and `correct` counts starts with at least one successful path. Each start counts once. Compare `coverage` at equal numbers of options and on identical starts. Only the first row measures the first choice. Later rows give an upper bound if you could always choose the best of those options. This helper evaluates forecasts you supply. RiftTrace currently reconstructs recorded movement.
 
+### Will the player leave this area?
+
+Use `departure_score` when a model gives the probability that a player will move at least 450 units from their starting point within a fixed horizon. A player who crosses the boundary and comes back still counts. Supply a reference path with the start and every later sample up to the horizon. At 1 Hz, three points cover two seconds.
+
+```python
+from rifttrace.metrics import departure_score
+
+reference = [
+    [[1000, 500], [1450, 500], [1100, 500]],  # left and came back
+    [[2000, 500], [2100, 500], [2200, 500]],  # stayed nearby
+    [[3000, 500], [3200, 500], [3600, 500]],  # left at the final sample
+]
+probability = [0.8, 0.1, float("nan")]
+report = departure_score(probability, reference, [True, True, True])
+print(report["accuracy"])  # 2/3
+print(report["recall"])    # 1/2 of actual departures
+```
+
+Choose eligible routes from complete reference data before looking at the predictions. Set the probability to NaN for a missing forecast. Probabilities of 0.5 or more predict a departure. Missing calls count as incorrect even if the player stays nearby.
+
+Compare `log_loss` on all eligible routes with `returned_log_loss` on calls only. For a missing call, the full score uses `fallback=0.5` by default. You can supply a fixed departure rate estimated on separate training games. Use the same fallback for both runs. Both scores use natural logs and a floor of `1e-12` on the probability of the observed outcome. Lower is better.
+
+This measures the probability of movement. Use [route accuracy](#did-the-whole-route-match) to check where the player went.
+
 ### When did the player move?
 
 Use `movement_score` to compare the timing of two events. **Departure** is the first sample at least 450 units from the path's own starting point. **Arrival** is the first visit to a different cell that lasts for two consecutive samples. The map has ten rows and ten columns of 1,487 units each. Arrival time is the first of those two samples.
