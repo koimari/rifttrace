@@ -14,6 +14,8 @@
         "returned": 1140,
         "middle_correct": 275,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 68.15870161755619,
         "return_loss_sum": 78.16756906213132
       },
       {
@@ -22,6 +24,8 @@
         "returned": 1140,
         "middle_correct": 287,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 41.21702486395866,
         "return_loss_sum": 50.58172966054404
       },
       {
@@ -30,6 +34,8 @@
         "returned": 1140,
         "middle_correct": 265,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 71.42826146559324,
         "return_loss_sum": 84.99314677736243
       },
       {
@@ -38,6 +44,8 @@
         "returned": 1140,
         "middle_correct": 297,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 25.123587736500944,
         "return_loss_sum": 36.078262293537364
       }
     ],
@@ -69,6 +77,8 @@
         "returned": 1140,
         "middle_correct": 293,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 36.93587925466069,
         "return_loss_sum": 46.94474669923585
       },
       {
@@ -77,6 +87,8 @@
         "returned": 1140,
         "middle_correct": 298,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 20.926573711928295,
         "return_loss_sum": 30.291278508513678
       },
       {
@@ -85,6 +97,8 @@
         "returned": 1140,
         "middle_correct": 281,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 48.99846222003716,
         "return_loss_sum": 62.56334753180635
       },
       {
@@ -93,6 +107,8 @@
         "returned": 1140,
         "middle_correct": 295,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 31.01246519290003,
         "return_loss_sum": 41.96713974993645
       }
     ],
@@ -124,6 +140,8 @@
         "returned": 1140,
         "middle_correct": 293,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 36.93587925466069,
         "return_loss_sum": 46.94474669923585
       },
       {
@@ -132,6 +150,8 @@
         "returned": 1140,
         "middle_correct": 298,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 20.926573711928295,
         "return_loss_sum": 30.291278508513678
       },
       {
@@ -140,6 +160,8 @@
         "returned": 1140,
         "middle_correct": 281,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 48.99846222003716,
         "return_loss_sum": 62.56334753180635
       },
       {
@@ -148,6 +170,8 @@
         "returned": 1140,
         "middle_correct": 295,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 31.01246519290003,
         "return_loss_sum": 41.9951392449307
       }
     ],
@@ -179,6 +203,8 @@
         "returned": 1140,
         "middle_correct": 293,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 36.93587925466069,
         "return_loss_sum": 46.94474669923585
       },
       {
@@ -187,6 +213,8 @@
         "returned": 1140,
         "middle_correct": 298,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 20.926573711928295,
         "return_loss_sum": 30.291278508513678
       },
       {
@@ -195,6 +223,8 @@
         "returned": 1140,
         "middle_correct": 281,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 48.99846222003716,
         "return_loss_sum": 62.56334753180635
       },
       {
@@ -203,6 +233,8 @@
         "returned": 1140,
         "middle_correct": 295,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 31.01246519290003,
         "return_loss_sum": 41.9951392449307
       }
     ],
@@ -234,6 +266,8 @@
         "returned": 1140,
         "middle_correct": 293,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 36.93587925466069,
         "return_loss_sum": 46.94474669923585
       },
       {
@@ -242,6 +276,8 @@
         "returned": 1140,
         "middle_correct": 298,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 20.926573711928295,
         "return_loss_sum": 30.291278508513678
       },
       {
@@ -250,6 +286,8 @@
         "returned": 1140,
         "middle_correct": 281,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 48.99846222003716,
         "return_loss_sum": 62.56334753180635
       },
       {
@@ -258,6 +296,8 @@
         "returned": 1140,
         "middle_correct": 295,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 31.01246519290003,
         "return_loss_sum": 41.9951392449307
       }
     ],
@@ -289,6 +329,8 @@
         "returned": 1200,
         "middle_correct": 293,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 37.14241506510167,
         "return_loss_sum": 47.754302082902484
       },
       {
@@ -297,6 +339,8 @@
         "returned": 1200,
         "middle_correct": 298,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 20.810218634643796,
         "return_loss_sum": 31.01054655511445
       },
       {
@@ -305,6 +349,8 @@
         "returned": 1200,
         "middle_correct": 281,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 49.00861458167151,
         "return_loss_sum": 63.271829682594706
       },
       {
@@ -313,6 +359,8 @@
         "returned": 1200,
         "middle_correct": 295,
         "middle_eligible": 300,
+        "middle_returned": 300,
+        "middle_loss_sum": 31.097623047194027,
         "return_loss_sum": 42.691011444175906
       }
     ],

@@ -87,18 +87,22 @@ A **detected** position comes from a tracked icon. **Interpolated** positions us
 
 ## Benchmarks
 
-**Six engine revisions. One checkpoint.** Each snapshot runs on the same generated inputs on CPU. The first two cards measure position accuracy, including misses. The other two check whether the engine scores overlapping players consistently and keeps detector inputs on the correct side of a cut.
+**Six engine revisions. One checkpoint.** Each build runs on the same generated inputs on CPU. Missing positions count as errors. The labels below each graph are [Git commit IDs](benchmarks/README.md#results-by-revision).
 
 <p align="center">
   <img src="benchmarks/crossings.svg" width="410" alt="Synthetic crossing accuracy rose from 93.42% to 94.31% with gap refinement and 99.31% with clip edges included.">
   <img src="benchmarks/turns.svg" width="410" alt="Accuracy on hidden turns rose from 58.93% to 95.06% with gap refinement.">
+  <img src="benchmarks/middle.svg" width="410" alt="During the middle three seconds of each crossing, accuracy rose from 93.67% to 97.25% and then held steady.">
+  <img src="benchmarks/loss.svg" width="410" alt="During overlap, log loss fell from 0.1716 to 0.1149 nats and edged up to 0.1150 in the final build. Lower is better.">
   <img src="benchmarks/crops.svg" width="410" alt="Agreement with separate crop scoring rose from 50% to 100% after the team identity fix.">
   <img src="benchmarks/cuts.svg" width="410" alt="Correctly isolated detector clips rose from 50% to 100% after the short-cut fix.">
 </p>
 
 **Where did the gains come from?** Gap refinement recovered 43 more positions during the crossings. The latest build added another 240 by processing the first and last three frames of each clip. Accuracy in the middle stayed at 1,167 of 1,200. Short clips give the edges unusually high weight.
 
-The crossing test enables opt-in recovery, refinement and edge processing as each becomes available. Horizontal labels are commit IDs. Changes are in percentage points (pp) from the first build, using unrounded counts. The crossing chart spans 92–100%. See [real recordings](#accuracy) for a separate evaluation.
+**How reliable was the confidence score?** The orange charts cover the same 1,200 positions during overlap. Every build returned all of them. Log loss penalizes confident mistakes. It fell from 0.1716 to 0.1149 nats with gap refinement, then rose slightly to 0.1150 with edge processing.
+
+The crossing test enables opt-in recovery, refinement and edge processing as each becomes available. Accuracy changes are in percentage points (pp) from the first build, using unrounded counts. The crossing and overlap accuracy charts start at 92% and 90%. See [real recordings](#accuracy) for a separate evaluation.
 
 [Results by revision](benchmarks/README.md#results-by-revision) · [Reproduce on CPU](benchmarks/README.md#reproduce-the-results) · [Raw counts](benchmarks/results.json)
 

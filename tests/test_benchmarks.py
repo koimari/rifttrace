@@ -24,6 +24,9 @@ class BenchmarkTests(unittest.TestCase):
                 self.assertEqual(clip["eligible"], 1200)
                 self.assertEqual(clip["middle_eligible"], 300)
                 self.assertLessEqual(clip["middle_correct"], clip["middle_eligible"])
+                self.assertEqual(clip["middle_returned"], clip["middle_eligible"])
+                self.assertGreaterEqual(clip["middle_loss_sum"], 0)
+                self.assertLessEqual(clip["middle_loss_sum"], clip["return_loss_sum"])
                 self.assertLessEqual(clip["correct"], clip["returned"])
                 self.assertLessEqual(clip["returned"], clip["eligible"])
                 self.assertGreaterEqual(clip["return_loss_sum"], 0)
@@ -44,3 +47,25 @@ class BenchmarkTests(unittest.TestCase):
         self.results[cards.REVISIONS[0]]["cuts"]["eligible"] += 1
         with self.assertRaisesRegex(ValueError, "denominators"):
             cards.card(self.results, "cuts")
+
+    def test_middle_loss_requires_complete_support_in_every_clip(self):
+        clip = self.results[cards.REVISIONS[0]]["crossings"][0]
+        clip["middle_returned"] -= 1
+        with self.assertRaisesRegex(ValueError, "middle"):
+            cards.card(self.results, "loss")
+
+    def test_middle_loss_is_measured_in_nats(self):
+        row = self.results[cards.REVISIONS[-1]]
+        loss = sum(clip["middle_loss_sum"] for clip in row["crossings"]) / 1200
+        svg = cards.card(self.results, "loss")
+        self.assertIn(f"{loss:.4f}", svg)
+        self.assertIn("nats", svg)
+        self.assertNotIn("%", svg)
+
+    def test_invalid_loss_never_reaches_the_graph(self):
+        clip = self.results[cards.REVISIONS[1]]["crossings"][0]
+        for value in (float("nan"), float("inf"), -1.0):
+            with self.subTest(value=value):
+                clip["middle_loss_sum"] = value
+                with self.assertRaises(ValueError):
+                    cards.card(self.results, "loss")

@@ -19,6 +19,21 @@ Each column shows a count of successful samples except for log loss, where lower
 
 The crop fix improved agreement with independent scoring while crossing accuracy stayed flat and log loss rose slightly. Replay-aware calibration had no effect because the fixtures provide a fixed live mask. With edge processing enabled, the detector reached all 240 previously unavailable samples. The middle three seconds still accounted for all 33 misses. The cards use the last tested snapshot for their headline values.
 
+### Confidence during overlap
+
+The log loss column above includes all returns. The orange cards use a fixed window so the last build gets no extra samples. Each build returned all ten players in frames 45 through 74 of each crossing. That gives 1,200 predictions for the same player positions across revisions.
+
+| Revision | Correct within 450 | Log loss (nats) ↓ |
+| --- | ---: | ---: |
+| `fb5e43d` | 1,124 | 0.171606 |
+| `047afab` | 1,167 | 0.114894 |
+| `03a288b` | 1,167 | 0.114894 |
+| `c1e6282` | 1,167 | 0.114894 |
+| `791676c` | 1,167 | 0.114894 |
+| `ccbf5b0` | 1,167 | 0.115049 |
+
+Confidence estimates the chance of locating the right player within 450 units. A hit contributes `−ln(p)` and a miss contributes `−ln(1 − p)`, with the same probability floor as the full crossing test. Divide the sum of `middle_loss_sum` across clips by the total `middle_returned`. The chart generator rejects incomplete windows so a missing forecast cannot lower the reported loss.
+
 ## Reproduce the results
 
 Use a full Git clone with the [project dependencies](../CONTRIBUTING.md#local-checks) installed. From the repository root, run
@@ -66,6 +81,6 @@ Each of the 72 live centers within three frames of a cut must use the correct ne
 ## Adding a version
 
 1. Pin the full public commit ID in [history.py](history.py). Confirm that the comparison group uses the same checkpoint digest. Start a separate group when the weights change.
-2. Rerun the full history on identical inputs. Preserve regressions and ties. Keep a separate series if the fixture or scoring rule changes.
+2. Rerun the full history on identical inputs. Allow about 20 minutes on a single laptop CPU thread. Preserve regressions and ties. Keep a separate series if the fixture or scoring rule changes.
 3. Review the counts and environment, then replace [results.json](results.json) with the reviewed output. Run `python benchmarks/cards.py` and check the chart ranges, alt text and summary in the main README.
 4. Keep the actual game evaluation separate. Synthetic images cannot establish performance on another league, broadcast layout or teamfight.

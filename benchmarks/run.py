@@ -89,6 +89,8 @@ def crossing(model, directory, seed):
         returned=int(valid.sum()),
         middle_correct=int(good[45:75].sum()),
         middle_eligible=good[45:75].size,
+        middle_returned=int(valid[45:75].sum()),
+        middle_loss_sum=float(loss[45:75][valid[45:75]].sum()),
         return_loss_sum=float(loss[valid].sum()),
     )
 
