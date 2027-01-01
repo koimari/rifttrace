@@ -5,7 +5,48 @@ import unittest
 
 import numpy as np
 
-from rifttrace.metrics import calibration, score
+from rifttrace.metrics import calibration, group_score, score
+
+
+class GroupTests(unittest.TestCase):
+    def test_counts_ticks_once_and_separates_group_sizes(self):
+        target = np.zeros((5, 3, 2))
+        xy = target.copy()
+        xy[0, 0] = [450, 0]
+        xy[1, 1] = [451, 0]
+        xy[2, 2] = np.nan
+        xy[3, 1:] = np.nan
+        xy[4] = np.nan
+        eligible = [[1, 1, 0], [1, 1, 0], [1, 1, 1], [1, 0, 0], [0, 0, 0]]
+        result = group_score(xy, target, eligible)
+        self.assertEqual(result["ticks"], 4)
+        self.assertEqual(result["all_returned"], 3)
+        self.assertEqual(result["all_correct"], 2)
+        self.assertEqual(result["coverage"], 0.5)
+        self.assertEqual(score(xy, target, eligible)["coverage"], 6 / 8)
+        self.assertEqual(
+            result["by_size"],
+            [
+                dict(size=1, ticks=1, all_returned=1, all_correct=1, coverage=1.0),
+                dict(size=2, ticks=2, all_returned=2, all_correct=1, coverage=0.5),
+                dict(size=3, ticks=1, all_returned=0, all_correct=0, coverage=0.0),
+            ],
+        )
+        json.dumps(result, allow_nan=False)
+
+    def test_all_missing_and_empty_masks_are_different(self):
+        target = np.zeros((2, 2, 2))
+        xy = np.full_like(target, np.nan)
+        result = group_score(xy, target, [[True, True], [True, False]])
+        self.assertEqual((result["ticks"], result["all_returned"], result["coverage"]), (2, 0, 0))
+        with self.assertRaisesRegex(ValueError, "No eligible samples"):
+            group_score(xy, target, np.zeros((2, 2), bool))
+
+    def test_every_player_must_match_their_own_reference(self):
+        target = np.array([[[0, 0], [900, 0]]])
+        xy = target[:, ::-1]
+        self.assertEqual(group_score(xy, target, [[True, True]])["all_correct"], 0)
+        self.assertEqual(group_score(xy, target, [[True, True]], radius=900)["all_correct"], 1)
 
 
 class SwapTests(unittest.TestCase):

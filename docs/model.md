@@ -133,6 +133,27 @@ print(report["coverage"], report["swap_rate"])
 
 Here `live_frame` is a one-dimensional array with one flag per tick. Only eligible players contribute to coverage and only their returned positions enter the swap rate. Supply finite reference positions for every living champion. If you omit `alive`, the swap check considers only eligible players, which can undercount errors when scoring a subset.
 
+### Was every fighter in the right place?
+
+If four of five fighters are located correctly, player coverage is 80% for that tick. A coach checking the spacing of all five players still lacks a complete view. Use `group_score` to count ticks where **every** eligible player is within 450 units of their own reference position.
+
+```python
+import numpy as np
+
+from rifttrace.metrics import group_score
+
+reference = np.array([[[1000, 500], [2000, 500]], [[1100, 500], [2100, 500]]])
+predicted = np.array([[[1020, 505], [1990, 510]], [[1090, 505], [np.nan, np.nan]]])
+fighters = [[True, True], [True, True]]
+report = group_score(predicted, reference, fighters)
+print(report["all_correct"], report["ticks"])  # 1 of 2 ticks
+print(report["coverage"])                      # 0.5
+```
+
+Choose the fighter mask from independent annotations. Keep missing predictions in the arrays. Ticks with no selected players are skipped. Each remaining tick counts once, including ticks with a single fighter. An empty selection raises `ValueError`.
+
+`all_returned` counts ticks with a position for everyone, including estimates and incorrect positions. `all_correct` requires every player to pass the distance test. Divide that count by `ticks` to get group `coverage`. Check `by_size` for the same measures at each observed group size. If two champions are very close, both can pass the distance test even when their identities are reversed.
+
 ## Limits
 
 - A broadcast replay can preserve the minimap while showing earlier action. Check the scoreboard, clock and replay indicator before using a track for event timing. Retain these failures in the all-time denominator. The first and last three frames have insufficient temporal context.

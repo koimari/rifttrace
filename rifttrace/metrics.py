@@ -41,6 +41,38 @@ def score(predicted, reference, eligible, radius=450.0, *, alive=None):
     )
 
 
+def group_score(predicted, reference, eligible, radius=450.0):
+    """Count ticks where every eligible champion is within radius of its own reference.
+
+    Each tick with at least one eligible champion has equal weight. A missing
+    position fails the whole tick. The caller supplies group membership via
+    the [time, champion] mask, independently of the predictions.
+    """
+    _, _, mask, valid, hit = _outcomes(predicted, reference, eligible, radius)
+    size = mask.sum(axis=1)
+    returned = valid.sum(axis=1) == size
+    correct = hit.sum(axis=1) == size
+
+    def summarize(selected):
+        ticks = int(selected.sum())
+        hits = int(correct[selected].sum())
+        return dict(
+            ticks=ticks,
+            all_returned=int(returned[selected].sum()),
+            all_correct=hits,
+            coverage=hits / ticks,
+        )
+
+    active = size > 0
+    return dict(
+        **summarize(active),
+        by_size=[
+            dict(size=int(n), **summarize(size == n))
+            for n in np.unique(size[active])
+        ],
+    )
+
+
 def calibration(predicted, reference, eligible, confidence):
     """Compare confidence with correctness within 450 units on pre-aligned positions.
 
