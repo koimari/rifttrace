@@ -170,6 +170,73 @@ def ranked_route_score(predicted, reference, eligible, radius=450.0):
     return dict(eligible=count, by_budget=rows)
 
 
+def _movement_events(paths):
+    """Return first step numbers, with zero reserved for no event."""
+    distance = np.linalg.norm(paths[:, 1:] - paths[:, :1], axis=-1)
+    away = distance >= 450
+    departure = np.where(away.any(1), away.argmax(1) + 1, 0)
+
+    # The map's upper endpoints belong to the last row and column.
+    cells = np.minimum((paths // 1487).astype(int), 9)
+    cell = cells[..., 0] + 10 * cells[..., 1]
+    entered = (cell[:, 1:-1] != cell[:, :1]) & (cell[:, 1:-1] == cell[:, 2:])
+    arrival = np.where(entered.any(1), entered.argmax(1) + 1, 0)
+    destination = cell[np.arange(len(cell)), arrival]
+    return departure, arrival, destination
+
+
+def movement_score(predicted, reference, eligible, *, tolerance=1):
+    """Compare departure and arrival on aligned [route, step, 2] paths.
+
+    Include the start at step zero. Departure is the first sample at least
+    450 units from that path's start. Arrival is the first sample in a new
+    10-by-10 map cell occupied for two consecutive samples. An arrival hit
+    requires the correct cell. Both times allow an error of tolerance steps.
+    An incomplete prediction misses all reference events on its route.
+    """
+    if isinstance(tolerance, bool) or not isinstance(tolerance, (int, np.integer)) or tolerance < 0:
+        raise ValueError("Use a nonnegative integer tolerance in steps")
+    xy = np.asarray(predicted, float)
+    target = np.asarray(reference, float)
+    mask = _mask(eligible)
+    if (
+        xy.ndim != 3 or xy.shape[1] < 3 or xy.shape[2] != 2
+        or target.shape != xy.shape or mask.shape != (len(xy),)
+    ):
+        raise ValueError("Expected aligned paths with at least three steps and one flag per route")
+    xy, target = xy[mask], target[mask]
+    if not len(target) or not np.isfinite(target).all():
+        raise ValueError("Select at least one route with complete reference coordinates")
+    returned = np.isfinite(xy).all(axis=(1, 2))
+    xy[~returned] = 0
+    for paths in (xy, target):
+        if ((paths < 0) | (paths > 14870)).any():
+            raise ValueError("Use map coordinates from 0 through 14870")
+
+    dep, arr, cell = _movement_events(xy)
+    ref_dep, ref_arr, ref_cell = _movement_events(target)
+
+    def compare(step, truth, same_place=True):
+        event = truth > 0
+        called = returned & (step > 0)
+        hit = called & event & same_place & (np.abs(step - truth) <= tolerance)
+        events, calls, correct = int(event.sum()), int(called.sum()), int(hit.sum())
+        return dict(
+            events=events, calls=calls, correct=correct,
+            false_events=int((called & ~event).sum()),
+            correct_absences=int((returned & ~called & ~event).sum()),
+            precision=correct / calls if calls else None,
+            recall=correct / events if events else None,
+        )
+
+    return dict(
+        eligible=len(target),
+        all_returned=int(returned.sum()),
+        departure=compare(dep, ref_dep),
+        arrival=compare(arr, ref_arr, cell == ref_cell),
+    )
+
+
 def group_score(predicted, reference, eligible, radius=450.0):
     """Count ticks where every eligible champion is within radius of its own reference.
 

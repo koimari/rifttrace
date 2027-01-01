@@ -272,6 +272,28 @@ Supply paths in forecast order with axes **route, option, step, coordinate**. Fi
 
 At each option count, `returned` counts starts with at least one complete path and `correct` counts starts with at least one successful path. Each start counts once. Compare `coverage` at equal numbers of options and on identical starts. Only the first row measures the first choice. Later rows give an upper bound if you could always choose the best of those options. This helper evaluates forecasts you supply. RiftTrace currently reconstructs recorded movement.
 
+### When did the player move?
+
+Use `movement_score` to compare the timing of two events. **Departure** is the first sample at least 450 units from the path's own starting point. **Arrival** is the first visit to a different cell that lasts for two consecutive samples. The map has ten rows and ten columns of 1,487 units each. Arrival time is the first of those two samples.
+
+Here the predicted player leaves on time but heads to a different cell.
+
+```python
+from rifttrace.metrics import movement_score
+
+reference = [[[1000, 500], [1450, 500], [1500, 500], [1600, 500]]]
+predicted = [[[1000, 500], [1450, 500], [3000, 500], [3100, 500]]]
+report = movement_score(predicted, reference, [True], tolerance=0)
+print(report["departure"]["correct"])  # 1
+print(report["arrival"]["correct"])    # 0
+```
+
+Use the same route arrays as for `route_score`, including the start and at least two subsequent steps. Sample at equal intervals. The default tolerance is one step, which means one second on a 1 Hz track and 100 ms at 10 Hz. A player starting near a cell boundary can enter a new cell before leaving the starting radius. Check the route score alongside timing to catch a misplaced start.
+
+For each event, `precision` divides correct predictions by calls and `recall` divides them by reference events. A zero denominator gives `None`. An arrival needs the correct cell as well as the right time. A late call or a wrong cell misses the event. Only a call with no reference event counts toward `false_events`.
+
+Leave gaps as NaNs. An incomplete prediction makes no calls and receives no credit for an absent event. It stays in `eligible`, and its reference events still count toward recall. Check `all_returned` for complete paths and `correct_absences` for complete paths that correctly predict no event.
+
 ## Limits
 
 - A broadcast replay can preserve the minimap while showing earlier action. Check the scoreboard, clock and replay indicator before using a track for event timing. Retain these failures in the all-time denominator. The first and last three frames have insufficient temporal context.
