@@ -93,6 +93,48 @@ class SummaryTests(unittest.TestCase):
             self.assertIsNone(player["longest_missing"])
             self.assertIsNone(player["mean_confidence"])
 
+    def test_absolute_window_includes_start_and_excludes_end(self):
+        result = summarize(self.table, start=23.6, end=23.9)
+        self.assertEqual(result["samples"], 3)
+        self.assertEqual(result["unavailable_samples"], 1)
+        self.assertEqual(result["all_returned"], 0)
+        self.assertEqual(result["all_detected"], 0)
+        player = next(p for p in result["players"] if p["champion"] == "Ornn")
+        self.assertEqual(player["longest_missing"], dict(first_ms=23600, last_ms=23600, samples=1))
+        self.assertEqual(player["interpolated"], 1)
+        self.assertEqual(player["held"], 0)
+        self.assertEqual(summarize(self.table, end=23.6001)["samples"], 2)
+        single = summarize(self.table, start=23.801)
+        self.assertEqual((single["samples"], single["hz"]), (1, 10))
+
+    def test_complete_ticks_distinguish_estimates_and_count_unavailable(self):
+        xy = np.ones((3, 10, 2))
+        kinds = np.ones((3, 10), dtype=np.uint8)
+        kinds[1, 4] = 2
+        kinds[2, 5] = 3
+        players = roster(Path("examples/roster.json"), self.path.parent)
+        export(self.path, players, 2.1, 16, [0, 5, 15], xy, kinds, np.ones_like(kinds, float), 5)
+        table = pq.read_table(self.path)
+        report = summarize(table)
+        self.assertEqual(report["samples"], 4)
+        self.assertEqual(report["all_returned"], 3)
+        self.assertEqual(report["all_detected"], 1)
+        report = summarize(table, start=2.6, end=3.6)
+        self.assertEqual(report["hz"], 2)
+        self.assertEqual(report["samples"], 2)
+        self.assertEqual(report["all_returned"], 1)
+        self.assertEqual(report["all_detected"], 0)
+
+    def test_reject_invalid_or_empty_windows_and_bad_rows_outside(self):
+        for lo, hi in [
+            (-1, 24), (23.6, 23.6), (24, 23), (0, 23.5), (23.91, None),
+            (float("nan"), 24), (0, float("inf")),
+        ]:
+            with self.subTest(lo=lo, hi=hi), self.assertRaises(ValueError):
+                summarize(self.table, start=lo, end=hi)
+        with self.assertRaises(ValueError):
+            summarize(self.table.slice(1), start=23.7)
+
     def test_json_and_text(self):
         def run(*options):
             out = StringIO()
@@ -101,5 +143,10 @@ class SummaryTests(unittest.TestCase):
             return out.getvalue()
 
         self.assertEqual(json.loads(run("--json")), summarize(self.table))
+        self.assertEqual(
+            json.loads(run("--start", "23.6", "--end", "23.9", "--json")),
+            summarize(self.table, start=23.6, end=23.9),
+        )
+        self.assertIn("All ten", run("--start", "23.7"))
         self.assertIn("Unavailable", run())
         self.assertIn("23.500", run())

@@ -21,11 +21,12 @@ def _longest(mask, times):
     return dict(first_ms=int(times[first]), last_ms=int(times[stop - 1]), samples=int(stop - first))
 
 
-def summarize(table):
+def summarize(table, *, start=0.0, end=None):
     """Count sources per champion and report the earliest longest missing run.
 
     Require a complete single-game export. A missing position is an explicit
-    row. An absent row or timestamp would change the denominator.
+    row. An absent row or timestamp would change the denominator. Validate
+    the entire export before selecting [start, end) in absolute video seconds.
     """
     if (
         any(table.column_names.count(name) != 1 for name in _COLUMNS)
@@ -85,6 +86,22 @@ def summarize(table):
     if not ((confidence >= 0) & (confidence <= 1)).all() or confidence[~returned].any():
         raise ValueError("Expected confidence from 0 to 1 and zero on absent positions")
 
+    if not np.isfinite(start) or start < 0 or (
+        end is not None and (not np.isfinite(end) or end <= start)
+    ):
+        raise ValueError("Use finite video seconds with 0 <= start < end")
+    # Compare in seconds. Multiplying a decimal boundary by 1000 and
+    # truncating could silently include or drop an adjacent sample.
+    seconds = times / 1000
+    first = np.searchsorted(seconds, start)
+    stop = len(times) if end is None else np.searchsorted(seconds, end)
+    if first >= stop:
+        raise ValueError("No samples in this window. Check the absolute video times.")
+    times = times[first:stop]
+    source = source[:, first:stop]
+    confidence = confidence[:, first:stop]
+    returned = returned[:, first:stop]
+    unavailable = unavailable[:, first:stop]
     players = []
     for i, values in enumerate(source):
         p = confidence[i, returned[i]]
@@ -101,6 +118,8 @@ def summarize(table):
     return dict(
         samples=len(times),
         hz=hz,
+        all_returned=int(returned.all(axis=0).sum()),
+        all_detected=int((source == "detected").all(axis=0).sum()),
         unavailable_samples=int(unavailable[0].sum()),
         longest_unavailable=_longest(unavailable[0], times),
         players=players,
@@ -119,19 +138,25 @@ def _span(run):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
+    parser.add_argument("--start", type=float, default=0, help="First video second to include")
+    parser.add_argument("--end", type=float, help="Stop before this video second")
     parser.add_argument(
         "--json", action="store_true", help="Print machine-readable counts and times"
     )
     args = parser.parse_args()
     try:
         with pq.ParquetFile(args.path) as file:
-            report = summarize(file.read())
+            report = summarize(file.read(), start=args.start, end=args.end)
     except (OSError, ValueError, pa.ArrowException) as exc:
         parser.error(str(exc))
     if args.json:
         print(json.dumps(report, indent=2, allow_nan=False))
         return
     print(f"Samples per player  {report['samples']}")
+    print(
+        f"All ten positions returned  {report['all_returned']}"
+        f"   All ten detected  {report['all_detected']}"
+    )
     print(
         f"Unavailable for all  {report['unavailable_samples']}"
         f"   Longest interval  {_span(report['longest_unavailable'])}"

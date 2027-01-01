@@ -54,7 +54,13 @@ Start by checking which champions have the longest gaps. This command reads the 
 python -m rifttrace.summary paths.parquet
 ```
 
-Use the video times in the last column to review each gap. Add `--json` for [counts and timestamps in a script](docs/model.md#reviewing-an-export).
+Use the video times in the last column to review each gap. To inspect a fight from 12:00 to 12:15 in the recording, narrow the report to those 15 seconds.
+
+```sh
+python -m rifttrace.summary paths.parquet --start 720 --end 735
+```
+
+**All ten positions returned** includes estimates. **All ten detected** requires ten tracked icons at the same time. Both counts describe how much of the fight the tracker could see or reconstruct. Checking accuracy requires reference positions. Add `--json` for [counts and timestamps in a script](docs/model.md#reviewing-an-export).
 
 When did the support leave lane? Where did the jungler enter the river? The `source` column helps you see which parts of the path are backed by visible icons.
 

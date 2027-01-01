@@ -116,21 +116,26 @@ Do not infer that a champion is visible, alive or moving solely from an estimate
 
 ### Reviewing an export
 
-Run `python -m rifttrace.summary paths.parquet` to find intervals worth watching again. The report needs only a complete, single-game export. You can also read the same data in Python.
+Run `python -m rifttrace.summary paths.parquet` to find intervals worth watching again. The report needs only a complete, single-game export. To review one fight, add `--start 720 --end 735`. These are absolute video seconds, even if tracking started partway through the recording. The report includes the start and stops before the end. Omit either bound to extend to that edge of the export.
+
+The report validates the full export before selecting samples. All counts and gap lengths refer to the selected samples. A window without samples raises an error. In Python, pass the same bounds to `summarize`.
 
 ```python
 import pyarrow.parquet as pq
 
 from rifttrace.summary import summarize
 
-report = summarize(pq.read_table("paths.parquet"))
+report = summarize(pq.read_table("paths.parquet"), start=720, end=735)
+print(report["all_detected"], report["all_returned"], report["samples"])
 for player in report["players"]:
     gap = player["longest_missing"]
     if gap:
         print(player["champion"], gap["first_ms"] / 1000, gap["last_ms"] / 1000)
 ```
 
-The command's `--json` option returns the same fields. For each player, add `detected`, `interpolated`, `held` and `missing` to the shared `unavailable_samples` to recover the full sample count. The text table combines interpolations and holds as estimates. Mean confidence includes only returned positions. It cannot tell you how often those positions were correct.
+The command's `--json` option returns the same fields. Each timestamp counts once toward `samples`, including unavailable frames. A timestamp counts toward `all_returned` if every champion has a position, and toward `all_detected` if all ten came from detections. This includes every roster slot regardless of whether the champion was alive. Neither count measures correctness.
+
+For each player, add `detected`, `interpolated`, `held` and `missing` to the shared `unavailable_samples` to recover the full sample count. The text table combines interpolations and holds as estimates. Mean confidence includes only returned positions. It cannot tell you how often those positions were correct.
 
 Each gap gives the first and last sampled timestamps, both inclusive. Ties go to the earliest gap. An unavailable frame ends a player's missing run. Check `longest_unavailable` separately for the longest interruption across all champions. An absent interval or a mean with no returns appears as `null` in JSON. Times use video milliseconds in JSON and video seconds in the text table.
 
