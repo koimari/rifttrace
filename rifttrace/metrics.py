@@ -137,6 +137,39 @@ def route_score(predicted, reference, eligible, radius=450.0):
     )
 
 
+def ranked_route_score(predicted, reference, eligible, radius=450.0):
+    """Score ordered alternatives shaped [route, option, step, 2].
+
+    At each budget k, a route succeeds if one of its first k options
+    matches the reference at every step. A partial option uses a slot.
+    The reference has shape [route, step, 2], with one flag per route.
+    """
+    paths = np.asarray(predicted)
+    selected = _mask(eligible)
+    if (
+        paths.ndim != 4
+        or not paths.shape[1]
+        or not paths.shape[2]
+        or selected.shape != (paths.shape[0],)
+    ):
+        raise ValueError("Expected ranked paths with steps and one eligibility flag per route")
+    mask = np.broadcast_to(selected[:, None], (len(paths), paths.shape[2]))
+    count = int(selected.sum())
+    returned = np.zeros(len(paths), bool)
+    correct = np.zeros(len(paths), bool)
+    rows = []
+    for rank, option in enumerate(paths.swapaxes(0, 1), start=1):
+        _, _, _, valid, hit = _outcomes(option, reference, mask, radius)
+        # Require a complete match before accumulating across alternatives.
+        returned |= valid.all(axis=1)
+        correct |= hit.all(axis=1)
+        hits = int(correct.sum())
+        rows.append(dict(
+            options=rank, returned=int(returned.sum()), correct=hits, coverage=hits / count
+        ))
+    return dict(eligible=count, by_budget=rows)
+
+
 def group_score(predicted, reference, eligible, radius=450.0):
     """Count ticks where every eligible champion is within radius of its own reference.
 

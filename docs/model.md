@@ -240,6 +240,29 @@ Stack one champion and time window per row. The axes are **route, step, coordina
 
 `all_returned` counts routes with finite predictions at every step. `all_correct` counts those within the radius throughout. In `by_step`, each entry gives the number returned and correct at that step, plus `correct_through`, the number correct from the first step through that step. A later match cannot erase an earlier miss. This score measures agreement at the supplied times. It cannot verify movement between samples.
 
+### Comparing several possible routes
+
+Suppose a forecast offers two paths through the river. One gets the turn right and the other gets the destination right. A successful forecast needs a **single path** that matches every sampled step.
+
+```python
+import numpy as np
+
+from rifttrace.metrics import ranked_route_score
+
+reference = np.array([[[1000, 500], [1000, 1000], [1500, 1000]]])
+options = np.array([[
+    [[1000, 500], [1000, 1000], [1000, 1000]],
+    [[1000, 500], [1500, 500], [1500, 1000]],
+    [[1000, 500], [1000, 950], [1500, 950]],
+]])
+report = ranked_route_score(options, reference, [True])
+print([row["correct"] for row in report["by_budget"]])  # [0, 0, 1]
+```
+
+Supply paths in forecast order with axes **route, option, step, coordinate**. Fix their order before checking the reference. The reference and eligibility flags are the same as for `route_score`. Leave a missing option in place as NaNs. Missing and duplicate options each consume a slot.
+
+At each option count, `returned` counts starts with at least one complete path and `correct` counts starts with at least one successful path. Each start counts once. Compare `coverage` at equal numbers of options and on identical starts. Only the first row measures the first choice. Later rows give an upper bound if you could always choose the best of those options. This helper evaluates forecasts you supply. RiftTrace currently reconstructs recorded movement.
+
 ## Limits
 
 - A broadcast replay can preserve the minimap while showing earlier action. Check the scoreboard, clock and replay indicator before using a track for event timing. Retain these failures in the all-time denominator. The first and last three frames have insufficient temporal context.
