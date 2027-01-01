@@ -7,6 +7,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from .auto_roi import _calibration_frames
 from .backbone import (
     DET_SIZE,
     FEAT_SIZE,
@@ -729,22 +730,25 @@ class BatchedWorldModelRunner:
 
 
 def _calibrate_gate(
-    vod_path: Path, roi: dict[str, int], start_s: float, end_s: float, bg_bgr_260: np.ndarray
+    vod_path: Path,
+    roi: dict[str, int],
+    start_s: float,
+    end_s: float,
+    bg_bgr_260: np.ndarray,
+    *,
+    exclude=(),
 ) -> LiveMinimapGate:
     gate = LiveMinimapGate(bg_bgr_260)
     cal_cap = cv2.VideoCapture(str(vod_path))
     cal_samples: list[np.ndarray] = []
-    if cal_cap.isOpened():
-        for frac in np.linspace(0.05, 0.95, 100):
-            ts = start_s + float(frac) * (end_s - start_s)
-            cal_cap.set(cv2.CAP_PROP_POS_MSEC, ts * 1000.0)
-            ok, frm = cal_cap.read()
-            if not ok or frm is None:
-                continue
+    try:
+        fractions = np.linspace(0.05, 0.95, 100)
+        for frm in _calibration_frames(cal_cap, fractions, exclude, start_s, end_s):
             crop = frm[roi["y"] : roi["y"] + roi["h"], roi["x"] : roi["x"] + roi["w"]]
             if crop.size == 0:
                 continue
             cal_samples.append(cv2.resize(crop, (260, 260), interpolation=cv2.INTER_AREA))
+    finally:
         cal_cap.release()
     gate.calibrate(cal_samples)
     return gate
@@ -804,7 +808,7 @@ def extract_candidates(
         sample_fps=SAMPLE_FPS,
     )
 
-    gate = _calibrate_gate(vod_path, roi, start_s, end_s, bg_bgr_260)
+    gate = _calibrate_gate(vod_path, roi, start_s, end_s, bg_bgr_260, exclude=exclude)
 
     t_pipe = time.perf_counter()
     ring: deque[tuple[int, torch.Tensor, bool]] = deque()

@@ -134,9 +134,9 @@ def main():
             parser.error("Crop must be within the video")
         roi = dict(x=x, y=y, w=w, h=h)
     else:
-        roi = detect_minimap_roi(video, args.map)["inner_rift_roi"]
+        roi = detect_minimap_roi(video, args.map, exclude=args.exclude)["inner_rift_roi"]
     print("Minimap", roi, flush=True)
-    bg, _ = compute_clean_median_bg(video, roi, map11_path=args.map)
+    bg, _ = compute_clean_median_bg(video, roi, map11_path=args.map, exclude=args.exclude)
     device = torch.device(args.device)
     model, _ = load_checkpoint_v4(
         Path(__file__).with_name("rifttrace.pt"), device, use_fp16=device.type == "cuda"

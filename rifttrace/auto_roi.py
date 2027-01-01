@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from bisect import bisect_left
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -7,6 +9,7 @@ import cv2
 import numpy as np
 
 DEFAULT_MAP11_PATH = Path("map11.png")
+Intervals = Sequence[Sequence[float]]
 
 
 def _grad_mag(gray: np.ndarray) -> np.ndarray:
@@ -32,11 +35,87 @@ def _ncc_score_map(
     return (1.0 - edge_weight) * sg + edge_weight * se
 
 
+def _unmarked_indices(
+    n_frames: int,
+    fps: float,
+    fractions: np.ndarray,
+    exclude: Intervals,
+    start_s: float = 0.0,
+    end_s: float | None = None,
+) -> np.ndarray:
+    """Map quantiles to distinct source frames without allocating a full video mask."""
+    if n_frames <= 0 or not np.isfinite(fps) or fps <= 0:
+        raise ValueError("Replay exclusions require a known frame count and frame rate")
+
+    def boundary(seconds):
+        # First frame at or after the boundary, even at fractional frame rates.
+        return bisect_left(range(n_frames), seconds, key=lambda i: i / fps)
+
+    cursor = boundary(start_s)
+    end = n_frames if end_s is None else boundary(end_s)
+    spans = []
+    for lo, hi in sorted(exclude):
+        left = min(end, boundary(lo))
+        if cursor < left:
+            spans.append((cursor, left))
+        cursor = max(cursor, boundary(hi))
+        if cursor >= end:
+            break
+    if cursor < end:
+        spans.append((cursor, end))
+    if not spans:
+        raise ValueError("No frames remain for calibration after replay exclusions")
+
+    starts, stops = np.array(spans).T
+    cumulative = (stops - starts).cumsum()
+    ranks = np.unique(np.rint(fractions * (cumulative[-1] - 1)).astype(int))
+    span = np.searchsorted(cumulative, ranks, side="right")
+    return stops[span] - (cumulative[span] - ranks)
+
+
+def _calibration_frames(
+    cap: cv2.VideoCapture,
+    fractions: np.ndarray,
+    exclude: Intervals,
+    start_s: float = 0.0,
+    end_s: float | None = None,
+) -> Iterator[np.ndarray]:
+    """Seek only unmarked frames, retaining the original seek policy without exclusions."""
+    n_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    if exclude:
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        indices = _unmarked_indices(n_frames, fps, fractions, exclude, start_s, end_s)
+        seeks = ((cv2.CAP_PROP_POS_FRAMES, int(i)) for i in indices)
+    elif end_s is not None:
+        seeks = (
+            (cv2.CAP_PROP_POS_MSEC, (start_s + float(f) * (end_s - start_s)) * 1000)
+            for f in fractions
+        )
+    elif n_frames > 0:
+        seeks = (
+            (cv2.CAP_PROP_POS_FRAMES, round(float(f) * (n_frames - 1)))
+            for f in fractions
+        )
+    else:
+        seeks = ((cv2.CAP_PROP_POS_MSEC, 0.0) for _ in fractions)
+    for prop, value in seeks:
+        if not cap.set(prop, value) and exclude:
+            continue
+        ok, frame = cap.read()
+        if not ok or frame is None:
+            continue
+        if exclude and cap.get(cv2.CAP_PROP_POS_FRAMES) != value + 1:
+            continue
+        yield frame
+
+
 def _sample_video_frames(
     video_path: Path,
     n_samples: int = 15,
     start_frac: float = 0.15,
     end_frac: float = 0.80,
+    *,
+    exclude: Intervals = (),
 ) -> tuple[list[np.ndarray], int, int, float, float]:
     """Sample evenly spaced frames across [start_frac, end_frac] of video duration."""
     cap = cv2.VideoCapture(str(video_path))
@@ -51,19 +130,12 @@ def _sample_video_frames(
     # Grab extra candidates in case some are dark transitions / non-game cuts.
     fracs = np.linspace(start_frac, end_frac, max(n_samples, 4))
     frames: list[np.ndarray] = []
-    for frac in fracs:
-        if n_frames > 0:
-            fi = int(round(frac * (n_frames - 1)))
-            cap.set(cv2.CAP_PROP_POS_FRAMES, fi)
-        else:
-            cap.set(cv2.CAP_PROP_POS_MSEC, frac * duration * 1000.0)
-        ok, frame = cap.read()
-        if not ok or frame is None:
-            continue
-        if float(frame.mean()) < 10.0:
-            continue
-        frames.append(frame)
-    cap.release()
+    try:
+        for frame in _calibration_frames(cap, fracs, exclude):
+            if float(frame.mean()) >= 10.0:
+                frames.append(frame)
+    finally:
+        cap.release()
     return frames, w, h, fps, duration
 
 
@@ -231,6 +303,8 @@ def detect_minimap_roi(
     map11_path: str | Path | None = None,
     n_samples: int = 18,
     save_vis: str | Path | None = None,
+    *,
+    exclude: Intervals = (),
 ) -> dict[str, Any]:
     """Automatically detect exact bottom-right inner Summoner's Rift square (x, y, w, h)."""
     vpath = Path(video_path)
@@ -244,7 +318,7 @@ def detect_minimap_roi(
     map_gray = cv2.cvtColor(map_bgr, cv2.COLOR_BGR2GRAY)
     map_edge = _grad_mag(map_gray)
 
-    frames, W, H, fps, duration = _sample_video_frames(vpath, n_samples=n_samples)
+    frames, W, H, fps, duration = _sample_video_frames(vpath, n_samples=n_samples, exclude=exclude)
     if not frames:
         raise RuntimeError(f"No readable frames sampled from {vpath}")
 
@@ -346,6 +420,8 @@ def compute_clean_median_bg(
     out_size: int = 260,
     save_bg_path: str | Path | None = None,
     map11_path: str | Path | None = None,
+    *,
+    exclude: Intervals = (),
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Compute a clean out_size x out_size broadcast median background + replay detector stats."""
     if isinstance(roi, dict):
@@ -354,7 +430,7 @@ def compute_clean_median_bg(
         x, y, w, h = [int(v) for v in roi]
 
     frames, _, _, _, _ = _sample_video_frames(
-        Path(video_path), n_samples=n_samples, start_frac=0.10, end_frac=0.90
+        Path(video_path), n_samples=n_samples, start_frac=0.10, end_frac=0.90, exclude=exclude
     )
     crops: list[np.ndarray] = []
     for f in frames:

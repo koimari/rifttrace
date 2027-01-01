@@ -69,6 +69,10 @@ rifttrace game.mp4 examples/roster.json --icons assets --map assets/map11.png \
 
 The first interval includes 315.0 seconds and ends just before 327.5. Overlaps are allowed. RiftTrace marks these samples unavailable before building detector clips. They cannot supply observations or temporal neighbors, and interpolation stops at each gap. Export timestamps remain unchanged at either sampling rate. Each excluded row has null coordinates, zero confidence and source `unavailable`. Keep these rows in all-time scoring.
 
+Exclusions also affect calibration. RiftTrace samples the automatic crop and median background from unmarked footage across the recording. The live minimap gate samples only unmarked footage between `--start` and `--end`. If a replay dominates the recording, marking it can change predictions elsewhere.
+
+Use a constant frame rate recording with a known frame count. Calibration maps source frame numbers to seconds using that rate. If no calibration frames remain or too few usable crops survive, the run stops with an error. Check the interval boundaries and include enough live footage for calibration.
+
 The recording still supplies the initial crop, background and gate calibration. Choose a window with some usable minimap footage. If no live frames remain, extraction reports an error.
 
 ### Experimental path refinement
