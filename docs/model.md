@@ -534,6 +534,29 @@ Supply paths in forecast order with axes **route, option, step, coordinate**. Fi
 
 At each option count, `returned` counts starts with at least one complete path and `correct` counts starts with at least one successful path. Each start counts once. Compare `coverage` at equal numbers of options and on identical starts. Only the first row measures the first choice. Later rows give an upper bound if you could always choose the best of those options. This helper evaluates forecasts you supply. RiftTrace currently reconstructs recorded movement.
 
+### How well do forecasts follow moving players?
+
+Choose one horizon, such as two seconds. Give `endpoint_score` one predicted final position per champion and time window. Align the reference paths to the same players. Include the starting and final positions. The function ignores intermediate samples, so you can use sparse labels.
+
+```python
+from rifttrace.metrics import endpoint_score
+
+reference = [
+    [[1000, 500], [1700, 500]],  # moved 700 units
+    [[2000, 500], [2600, 500]],  # moved 600 units
+    [[3000, 500], [3100, 500]],  # ended near the start
+]
+predicted = [[1600, 500], [None, None], [3000, 500]]
+report = endpoint_score(predicted, reference, [True] * 3, confidence=[0.8, 0, 0.9])
+print(report["coverage"])                # 2/3 overall
+print(report["moving"]["coverage"])      # 1/2 for movers
+print(report["near_start"]["coverage"])  # 1/1 near the start
+```
+
+The `moving` group ends at least 450 units from its reference start. A player who leaves and finishes less than 450 units from the start belongs to `near_start`. Use [departure scoring](#will-the-player-leave-this-area) to count excursions.
+
+A forecast succeeds within 450 units of the correct endpoint. Missing forecasts count against coverage. Only returned points enter `returned_accuracy`, `mean_confidence` and `returned_log_loss` (natural logs). Omit confidence if your model only gives coordinates. Empty groups return `None`. Use the reference displacement for evaluation only, after saving predictions.
+
 ### Will the player leave this area?
 
 Use `departure_score` when a model gives the probability that a player will move at least 450 units from their starting point within a fixed horizon. A player who crosses the boundary and comes back still counts. Supply a reference path with the start and every later sample up to the horizon. At 1 Hz, three points cover two seconds.

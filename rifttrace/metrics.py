@@ -225,6 +225,58 @@ def paired_interval(baseline, candidate, reference, eligible, blocks, radius=450
     return result
 
 
+def endpoint_score(predicted, reference, eligible, *, confidence=None):
+    """Score one fixed-horizon endpoint per champion and split by displacement.
+
+    Predictions have shape [route, 2]. Reference paths have shape [route,
+    step, 2] and include the start. Only the first and last labels matter.
+    Each eligible route counts once, including missing predictions.
+    A move has net displacement >= 450. A hit has endpoint error <= 450.
+    Optional confidence is one probability of a hit per route.
+    """
+    paths = np.asarray(reference, float)
+    xy = np.asarray(predicted, float)
+    mask = _mask(eligible)
+    if (
+        paths.ndim != 3 or paths.shape[1] < 2 or paths.shape[2] != 2
+        or xy.shape != (len(paths), 2) or mask.shape != (len(paths),)
+    ):
+        raise ValueError("Supply one endpoint, reference path and eligibility flag per route")
+    start, end = paths[:, 0], paths[:, -1]
+    if not mask.any() or not np.isfinite(start[mask]).all() or not np.isfinite(end[mask]).all():
+        raise ValueError("Select at least one route with finite start and end positions")
+    returned = mask & np.isfinite(xy).all(-1)
+    hit = np.zeros_like(mask)
+    hit[returned] = np.linalg.norm(xy[returned] - end[returned], axis=-1) <= 450
+    moving = np.zeros_like(mask)
+    moving[mask] = np.linalg.norm(end[mask] - start[mask], axis=-1) >= 450
+    p = None
+    if confidence is not None:
+        p = np.asarray(confidence)
+        if p.shape != mask.shape or p.dtype.kind not in "iuf":
+            raise ValueError("Supply one numeric confidence per route")
+        p = p.astype(float)
+        if not ((p[returned] >= 0) & (p[returned] <= 1)).all():
+            raise ValueError("Returned positions require finite confidence in [0, 1]")
+
+    def report(selected):
+        count = int(selected.sum())
+        if not count:
+            return None
+        calls = selected & returned
+        total = int(calls.sum())
+        correct = int(hit[selected].sum())
+        scored = p is not None and total > 0
+        return dict(
+            eligible=count, returned=total, correct=correct, coverage=correct / count,
+            returned_accuracy=correct / total if total else None,
+            mean_confidence=float(p[calls].mean()) if scored else None,
+            returned_log_loss=_binary_log_loss(p[calls], hit[calls]) if scored else None,
+        )
+
+    return dict(**report(mask), moving=report(mask & moving), near_start=report(mask & ~moving))
+
+
 def route_score(predicted, reference, eligible, radius=450.0):
     """Score aligned paths with shape [route, step, 2] and a [route] mask.
 
