@@ -3,11 +3,54 @@ import unittest
 
 import numpy as np
 
-from rifttrace.metrics import departure_score, movement_score
+from rifttrace.metrics import departure_score, departure_time_score, movement_score
 
 
 def path(*xs):
     return [[x, 500] for x in xs]
+
+
+class DepartureTimeTests(unittest.TestCase):
+    def test_first_crossing_counts_even_after_return(self):
+        routes = [path(500, 50, 500), path(0, 449, 450), path(0, 449, 0)]
+        p = [[0.1, 0.8, 0.1], [0.1, 0.6, 0.3], [0.5, 0.5, 0]]
+        report = departure_time_score(p, routes, [1, 1, 1])
+        self.assertEqual(report["events"], 2)
+        self.assertEqual(report["correct_departures"], 1)
+        self.assertEqual(report["correct_absences"], 1)
+        self.assertEqual(report["accuracy"], 2 / 3)
+        self.assertAlmostEqual(report["log_loss"], -np.log(0.8 * 0.3 * 0.5) / 3)
+        json.dumps(report, allow_nan=False)
+
+    def test_missing_start_or_future_is_never_imputed(self):
+        for route in [path(np.nan, 450), path(0, np.nan), path(0, 14871), path(0)]:
+            with self.subTest(route=route), self.assertRaises(ValueError):
+                departure_time_score([[0, 1]], [route], [True])
+
+    def test_fallback_only_affects_full_loss(self):
+        routes = [path(0, 450), path(100, 100), path(0, np.nan)]
+        p = [[0.25, 0.75], [np.nan, np.nan], [0, np.inf]]
+        report = departure_time_score(p, routes, [1, 1, 0], fallback=[1, 0])
+        self.assertEqual((report["eligible"], report["returned"], report["correct"]), (2, 1, 1))
+        self.assertEqual(report["correct_absences"], 0)
+        self.assertAlmostEqual(report["returned_log_loss"], -np.log(0.75))
+        self.assertAlmostEqual(report["log_loss"], -np.log(0.75) / 2)
+        missing = departure_time_score(p, routes, [0, 1, 0])
+        self.assertIsNone(missing["returned_log_loss"])
+        self.assertAlmostEqual(missing["log_loss"], np.log(2))
+
+    def test_exact_ties_and_zero_probability(self):
+        p = [[0, 0.5, 0.5], [0, 0, 1]]
+        report = departure_time_score(p, [path(0, 450, 900), path(0, 1, 2)], [1, 1])
+        self.assertEqual(report["correct"], 1)
+        self.assertAlmostEqual(report["log_loss"], -np.log(0.5e-12) / 2)
+
+    def test_reject_partial_or_invalid_distributions(self):
+        for row in [[0, np.nan], [1], [1, 1], [-1, 2], [0, np.inf], [False, True]]:
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                departure_time_score([row], [path(0, 0)], [True])
+            with self.assertRaises(ValueError):
+                departure_time_score([[1, 0]], [path(0, 0)], [True], fallback=row)
 
 
 class DepartureTests(unittest.TestCase):

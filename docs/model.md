@@ -635,6 +635,35 @@ print(ranked["roc_auc"])                        # 1.0
 
 Both metrics use only returned probabilities. Missing forecasts still reduce accuracy, and the log loss fallback never enters the ranking. If the returned set lacks either departures or stays, both metrics are `None`. Check `departures` and `stays` in the ranking report before comparing small groups such as fighters. Compare models on the same returned routes and report any difference in coverage separately.
 
+### How likely is each departure time?
+
+Use `departure_time_score` to evaluate a distribution over the **first** sample at least 450 units from the starting point. At 1 Hz over two seconds, each forecast has three probabilities in this order.
+
+| Column | Outcome |
+| --- | --- |
+| 0 | The player stays less than 450 units from the start at both samples. |
+| 1 | The player reaches the boundary at second 1, even if they return. |
+| 2 | The player first reaches the boundary at second 2. |
+
+```python
+import numpy as np
+from rifttrace.metrics import departure_time_score
+
+reference = [
+    [[0, 0], [450, 0], [0, 0]],
+    [[0, 0], [100, 0], [500, 0]],
+    [[0, 0], [100, 0], [200, 0]],
+]
+probability = [[0.1, 0.8, 0.1], [0.1, 0.6, 0.3], [np.nan] * 3]
+report = departure_time_score(probability, reference, [True] * 3, fallback=[0.5, 0.2, 0.3])
+assert report["correct"] == 1 and report["returned"] == 2
+assert report["accuracy"] == 1 / 3
+```
+
+Both returned forecasts favor movement. Only the first gets the time right. The largest probability wins, with ties going to the lowest column. An all-NaN forecast counts as a miss. Full log loss uses the probability of the observed column, here 0.8, 0.3 and the fallback 0.5. Returned log loss uses just the first two. Both use natural logs.
+
+Estimate the fallback on development data or use the default uniform distribution. Keep only complete reference paths. For a shorter horizon, add all probability beyond the cutoff to column zero before scoring. To evaluate whether a departure happens at any point, pass the sum of columns 1 onward to `departure_score`. The most likely single time can differ from the binary decision.
+
 ### When did the player move?
 
 Use `movement_score` to compare the timing of two events. **Departure** is the first sample at least 450 units from the path's own starting point. **Arrival** is the first visit to a different cell that lasts for two consecutive samples. The map has ten rows and ten columns of 1,487 units each. Arrival time is the first of those two samples.

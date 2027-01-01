@@ -504,6 +504,28 @@ def _movement_events(paths):
     return departure, arrival, destination
 
 
+def departure_time_score(probability, reference, eligible, *, fallback=None):
+    """Score the exact first departure step, including a possible return.
+
+    Supply one probability per reference sample, including the start.
+    Column zero means the player stayed less than 450 units away throughout.
+    Column s > 0 means step s was the first at least 450 units away.
+    The largest probability wins, with ties going to the lowest column.
+
+    All-NaN rows miss the hard decision. Only full natural-log loss uses
+    the fixed fallback distribution (uniform over columns by default).
+    """
+    target = np.asarray(reference, float)
+    mask = _mask(eligible)
+    if (
+        target.ndim != 3 or target.shape[1] < 2 or target.shape[2] != 2
+        or mask.shape != (len(target),)
+    ):
+        raise ValueError("Supply a start and later samples and one flag per route")
+    observed = _departure_steps(_complete_paths(target, mask))
+    return _event_score(probability, mask, target.shape[1], fallback, observed, "correct_departures")
+
+
 def arrival_score(probability, reference, eligible, *, fallback=None):
     """Score the joint distribution of first arrival step and destination.
 
@@ -523,12 +545,23 @@ def arrival_score(probability, reference, eligible, *, fallback=None):
     ):
         raise ValueError("Supply at least three samples and one flag per route")
     width = 1 + 100 * (target.shape[1] - 2)
-    p = np.asarray(probability)
-    if p.shape != (len(target), width) or p.dtype.kind not in "iuf":
-        raise ValueError(f"Supply {width} numeric probabilities per route")
+    _, arrival, cell = _movement_events(_complete_paths(target, mask))
+    observed = np.where(arrival > 0, 1 + 100 * (arrival - 1) + cell, 0)
+    return _event_score(probability, mask, width, fallback, observed, "correct_arrivals")
+
+
+def _complete_paths(target, mask):
     target = target[mask]
     if not len(target) or not ((target >= 0) & (target <= 14870)).all():
         raise ValueError("Select complete reference paths in the range 0 through 14870")
+    return target
+
+
+def _event_score(probability, mask, width, fallback, observed, hit_key):
+    """Score a categorical forecast with column zero reserved for absence."""
+    p = np.asarray(probability)
+    if p.shape != (len(mask), width) or p.dtype.kind not in "iuf":
+        raise ValueError(f"Supply {width} numeric probabilities per route")
 
     def validate(rows, required=True):
         normalized = np.isclose(rows.sum(axis=-1, dtype=float), 1, rtol=0, atol=1e-6)
@@ -546,9 +579,7 @@ def arrival_score(probability, reference, eligible, *, fallback=None):
     returned = ~np.isnan(p).all(axis=1)
     validate(p, returned)
 
-    _, arrival, cell = _movement_events(target)
-    event = arrival > 0
-    observed = np.where(event, 1 + 100 * (arrival - 1) + cell, 0)
+    event = observed > 0
     hit = returned & (p.argmax(axis=1) == observed)
     likelihood = p[np.arange(len(p)), observed].astype(float)
     likelihood[~returned] = prior[observed[~returned]]
@@ -556,7 +587,7 @@ def arrival_score(probability, reference, eligible, *, fallback=None):
     return dict(
         eligible=len(p), returned=int(returned.sum()), events=int(event.sum()),
         correct=int(hit.sum()), accuracy=float(hit.mean()),
-        correct_arrivals=int((hit & event).sum()),
+        **{hit_key: int((hit & event).sum())},
         correct_absences=int((hit & ~event).sum()),
         log_loss=float(loss.mean()),
         returned_log_loss=float(loss[returned].mean()) if returned.any() else None,
