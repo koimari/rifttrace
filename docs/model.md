@@ -81,6 +81,28 @@ Observed hit rates for returned positions with recovery enabled are shown below.
 
 Do not infer that a champion is visible, alive or moving solely from an estimate. For manual review, check source and confidence together. An estimate can be especially misleading during a dash, death, recall or teleport.
 
+### Reviewing an export
+
+Run `python -m rifttrace.summary paths.parquet` to find intervals worth watching again. The report needs only a complete, single-game export. You can also read the same data in Python.
+
+```python
+import pyarrow.parquet as pq
+
+from rifttrace.summary import summarize
+
+report = summarize(pq.read_table("paths.parquet"))
+for player in report["players"]:
+    gap = player["longest_missing"]
+    if gap:
+        print(player["champion"], gap["first_ms"] / 1000, gap["last_ms"] / 1000)
+```
+
+The command's `--json` option returns the same fields. For each player, add `detected`, `interpolated`, `held` and `missing` to the shared `unavailable_samples` to recover the full sample count. The text table combines interpolations and holds as estimates. Mean confidence includes only returned positions. It cannot tell you how often those positions were correct.
+
+Each gap gives the first and last sampled timestamps, both inclusive. Ties go to the earliest gap. An unavailable frame ends a player's missing run. Check `longest_unavailable` separately for the longest interruption across all champions. An absent interval or a mean with no returns appears as `null` in JSON. Times use video milliseconds in JSON and video seconds in the text table.
+
+Keep every row, including rows with null positions. The command checks that each timestamp has the same ten champions and that timestamps are spaced at 100 or 500 ms. It cannot detect a missing beginning or end, or tell whether the minimap shows live play.
+
 ### Checking confidence on your own footage
 
 With independently labeled positions, you can check whether a group of predictions marked 90% is correct about nine times out of ten. Align timestamps and player order first. Keep missing predictions in the arrays. This synthetic example has one hit, one error and one miss.

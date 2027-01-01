@@ -48,6 +48,14 @@ Both recovery modes use later frames. Use them only on spectator recordings. Ref
 
 ## Reading a trace
 
+Start by checking which champions have the longest gaps. This command reads the Parquet file locally and prints one line per champion. It separates missed icons from intervals when the whole minimap was unavailable.
+
+```sh
+python -m rifttrace.summary paths.parquet
+```
+
+Use the video times in the last column to review each gap. Add `--json` for [counts and timestamps in a script](docs/model.md#reviewing-an-export).
+
 When did the support leave lane? Where did the jungler enter the river? The `source` column helps you see which parts of the path are backed by visible icons.
 
 ```python

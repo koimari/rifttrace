@@ -5,6 +5,7 @@ Start with README.md, docs/model.md and CONTRIBUTING.md. Use the smallest test t
 | Task | Entry point |
 | --- | --- |
 | CLI, roster, schema | rifttrace/__main__.py |
+| Export summaries and gap review | rifttrace/summary.py, tests/test_summary.py |
 | Crop, time axis, cuts | rifttrace/auto_roi.py, fast_decode.py, replay_gate.py |
 | Replay badge review | rifttrace/replays.py, tests/test_replays.py |
 | Network and inference | rifttrace/model.py, backbone.py, engine.py |
