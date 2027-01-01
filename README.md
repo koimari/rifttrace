@@ -71,7 +71,7 @@ A **detected** position comes from a tracked icon. **Interpolated** positions us
 
 ## Accuracy
 
-A missing position counts as a failure. A correct position must be within **450 game units of the right champion**. These results come from two development games sampled against one-second reference ticks.
+A missing position counts as a failure. A correct position must be within **450 game units of the right champion**. These original release results come from two development games sampled against one-second reference ticks, before the fix for overlapping opponents.
 
 | Correct positions | Game A | Game B |
 | --- | ---: | ---: |

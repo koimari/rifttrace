@@ -13,7 +13,7 @@ RiftTrace is an offline tracker for standard 5v5 League of Legends spectator foo
 
 1. [Locate](../rifttrace/auto_roi.py) the bottom-right minimap against a map template, or use a manual crop. Build a median background from the recording.
 2. [Decode](../rifttrace/fast_decode.py) at 10 Hz. Filter non-game imagery. A clip uses adjacent frames 300 ms before and after its center.
-3. [Match](../rifttrace/engine.py) visual features to ten champion portraits. Update spatial memory and a bank of recent icon appearances.
+3. [Match](../rifttrace/engine.py) visual features to ten champion portraits. The identity model uses both the cropped image and the team. If opponents overlap in one minimap cell, evaluate the crop separately for each side. Update spatial memory and a bank of recent icon appearances.
 4. [Track](../rifttrace/tracking.py) candidates over the sequence using Viterbi decoding. Resolve competing claims to the same icon within each team.
 5. Optionally [recover gaps](../rifttrace/recovery.py). Reject brief jumps, interpolate between plausible anchors up to ten seconds apart, or hold a nearby point for at most 1.4 seconds. A second pass favors anchors with a score of at least 0.48. Rejected frames break interpolation.
 
@@ -75,6 +75,8 @@ The event is a position within 450 units of the correct champion. Only returned 
 Empty bins have a count of zero and undefined rates (`None`). Check sample counts before interpreting a bin. Repeat with separate masks for detections, estimates and crowded moments to see where a pooled result hides errors.
 
 ## Evaluation
+
+The table records the [original release](https://github.com/koimari/rifttrace/tree/fb5e43d). It predates the correction to team-specific crop scoring. The checkpoint is unchanged. Recheck the results on your own recordings before relying on them.
 
 The standalone CLI processed two spectator recordings using the synthetic checkpoint, the roster, local portraits and automatic crop detection. The recovery results below use `--estimate-gaps`. A game window was supplied in video seconds. Scoring used previously established clock offsets and one-second reference ticks after export. The two games were used repeatedly during development, including for selecting recovery settings. They are regression checks. A new league, overlay or recording needs independent evaluation.
 

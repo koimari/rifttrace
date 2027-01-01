@@ -617,7 +617,8 @@ class BatchedWorldModelRunner:
             axy = torch.stack([cx_01[active], cy_01[active]], dim=-1)
 
             if self.dedup_crops:
-                acell = ab * (H * W) + idxs[active]
+                # CropIdHead adds a team embedding. Share only within a frame, cell and side.
+                acell = (ab * (H * W) + idxs[active]) * 2 + at
                 uniq_keys, inv = torch.unique(acell, return_inverse=True)
                 M = int(uniq_keys.shape[0])
                 first_pos = torch.empty(M, dtype=torch.long, device=device)
