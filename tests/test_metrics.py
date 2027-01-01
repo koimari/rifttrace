@@ -8,6 +8,28 @@ import numpy as np
 from rifttrace.metrics import calibration, group_score, paired_score, score
 
 
+class InputTests(unittest.TestCase):
+    def test_unknown_eligibility_cannot_change_the_denominator(self):
+        xy = np.zeros((1, 2, 2))
+        for value in (np.nan, np.inf, -1, 2, "False", None):
+            mask = [[True, value]]
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "mask"):
+                score(xy, xy, mask)
+            with self.subTest(alive=value), self.assertRaisesRegex(ValueError, "mask"):
+                score(xy, xy, [[True, False]], alive=mask)
+        with self.assertRaises(ValueError):
+            calibration(xy, xy, [[1, np.nan]], [[1, 1]])
+        self.assertEqual(score(xy, xy, [[1.0, 0.0]])["eligible"], 1)
+
+    def test_radius_is_one_finite_nonnegative_distance(self):
+        xy = np.zeros((1, 2, 2))
+        mask = [[True, True]]
+        for radius in (-1, np.nan, np.inf, True, [100, 200]):
+            with self.subTest(radius=radius), self.assertRaisesRegex(ValueError, "radius"):
+                paired_score(xy, xy, xy, mask, radius=radius)
+        self.assertEqual(group_score(xy, xy, mask, radius=np.float32(0))["all_correct"], 1)
+
+
 class PairedTests(unittest.TestCase):
     def test_every_transition_including_unchanged_misses(self):
         points = [[450, 0], [451, 0], [np.nan, 0]]

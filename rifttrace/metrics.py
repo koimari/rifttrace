@@ -3,9 +3,27 @@
 import numpy as np
 
 
+def _mask(values):
+    # Casting NaN or the string "False" to bool silently includes a sample.
+    array = np.asarray(values)
+    if array.dtype.kind == "b":
+        return array
+    if array.dtype.kind not in "iuf" or not ((array == 0) | (array == 1)).all():
+        raise ValueError("A mask must contain booleans or numeric zeros and ones")
+    return array.astype(bool)
+
+
 def _outcomes(predicted, reference, eligible, radius):
+    distance = np.asarray(radius)
+    if (
+        distance.ndim
+        or distance.dtype.kind not in "iuf"
+        or not np.isfinite(distance)
+        or distance < 0
+    ):
+        raise ValueError("The radius must be one finite nonnegative distance")
     xy, target = np.asarray(predicted, float), np.asarray(reference, float)
-    mask = np.asarray(eligible, bool)
+    mask = _mask(eligible)
     if xy.shape != target.shape or xy.shape != mask.shape + (2,) or mask.ndim != 2:
         raise ValueError("Check timestamp, champion and coordinate dimensions")
     if not np.isfinite(target[mask]).all():
@@ -27,7 +45,7 @@ def score(predicted, reference, eligible, radius=450.0, *, alive=None, teams=Non
     down incorrect returned positions by nearby players' teams.
     """
     xy, target, mask, valid, hit = _outcomes(predicted, reference, eligible, radius)
-    comparison = mask if alive is None else np.asarray(alive, bool)
+    comparison = mask if alive is None else _mask(alive)
     if comparison.shape != mask.shape or (mask & ~comparison).any():
         raise ValueError("The alive mask must match the shape and include all eligible players")
     if not np.isfinite(target[comparison]).all():

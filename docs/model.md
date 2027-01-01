@@ -118,6 +118,8 @@ A hit requires a prediction within 450 units of the right champion. Coverage div
 
 Freeze the recording, roster, game window and clock alignment before evaluation. Save the predictions before opening reference positions. Align the time axes and champion order. Use [metrics.score](../rifttrace/metrics.py) with two arrays shaped `[ticks, champions, 2]` and a Boolean eligibility mask. Fill missing predictions with NaN. Run it once with every living champion and once with the live-frame subset. Report both denominators and avoid tuning on the final test game.
 
+Use `True` or `False` for every entry in the eligibility and living-player masks. Numeric zeros and ones also work. Resolve unknown mask values before scoring. For example, a missing prediction for a living champion still needs `eligible=True` and NaN coordinates. The scoring functions reject ambiguous masks and require a single finite, nonnegative distance when you specify a radius.
+
 ### Scoring a teamfight
 
 Keep all ten champions in the arrays. For example, a support in a fight might be mistaken for a nearby teammate who is outside the fight. Use `eligible` to select whose predictions to score and `alive` to tell the swap check which reference positions to consider.
