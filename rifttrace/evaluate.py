@@ -97,7 +97,8 @@ def evaluate(table, reference, *, baseline=None):
     if baseline is not None:
         if _roster(baseline) != roster:
             raise ValueError("Baseline and candidate must have the same roster")
-        before, _, _ = _align(baseline, times)
+        before, before_confidence, _ = _align(baseline, times)
+        shared = np.isfinite(before).all(-1) & np.isfinite(xy).all(-1)
     hits = np.linalg.norm(xy - target, axis=-1) <= 450
 
     def report(mask):
@@ -107,10 +108,18 @@ def evaluate(table, reference, *, baseline=None):
         result["groups"] = group_score(xy, target, mask)
         if baseline is not None:
             result["paired"] = paired_score(before, xy, target, mask)
+            common = shared & mask
+            old_loss = new_loss = None
+            if common.any():
+                old_loss = calibration(before, target, common, before_confidence)["log_loss"]
+                new_loss = calibration(xy, target, common, confidence)["log_loss"]
+            result["paired"]["shared_confidence"] = dict(
+                count=int(common.sum()), baseline_log_loss=old_loss, candidate_log_loss=new_loss
+            )
         c = calibration(xy, target, mask, confidence)
         result["confidence"] = dict(
             accuracy=c["returned_accuracy"], mean=c["mean_confidence"],
-            brier=c["brier"], ece=c["ece"], bins=c["bins"],
+            brier=c["brier"], log_loss=c["log_loss"], ece=c["ece"], bins=c["bins"],
         )
         result["by_source"] = {}
         for label in ("detected", "interpolated", "held", "missing", "unavailable", "outside"):
@@ -166,11 +175,21 @@ def main(argv=None):
                 f"   Gained {pair['gained']}   Lost {pair['lost']}"
                 f"   Change {100 * pair['coverage_change']:+.2f} percentage points"
             )
+            shared = pair["shared_confidence"]
+            if shared["count"]:
+                print(
+                    f"  Shared returns {shared['count']}"
+                    f"   Log loss   Baseline {shared['baseline_log_loss']:.4f}"
+                    f"   Candidate {shared['candidate_log_loss']:.4f}"
+                )
+            else:
+                print("  Shared returns 0   Log loss unavailable")
     c = result["all"]["confidence"]
     if c["mean"] is not None:
         print(
             f"Returned positions only   Mean confidence {c['mean']:.1%}"
             f"   Observed accuracy {c['accuracy']:.1%}"
+            f"   Log loss {c['log_loss']:.4f}"
         )
 
 

@@ -64,6 +64,7 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(r["all"]["by_source"]["outside"]["count"], 20)
         self.assertEqual(r["all"]["by_source"]["unavailable"]["count"], 10)
         self.assertIsNone(r["all"]["confidence"]["brier"])
+        self.assertIsNone(r["all"]["confidence"]["log_loss"])
         self.assertIsNone(r["all"]["swap_rate"])
         json.dumps(r, allow_nan=False)
 
@@ -171,6 +172,30 @@ class EvaluationTests(unittest.TestCase):
                 table.column_names.index("video_ms"), "video_ms", stamps
             ))
 
+    def test_shared_confidence_uses_each_runs_own_outcome(self):
+        self.run_rows(self.rows)
+        before = pq.read_table(self.path)
+        # Restrict the candidate to the later frame. No shared returns at 1000.
+        report = evaluate(before.slice(20), self.csv, baseline=before)
+        shared = report["all"]["paired"]["shared_confidence"]
+        self.assertEqual(shared, dict(count=0, baseline_log_loss=None, candidate_log_loss=None))
+
+        # One candidate return, wrong with 75% confidence. Baseline was correct.
+        rows = before.to_pylist()
+        for i, row in enumerate(rows[:10]):
+            if i == 0:
+                row.update(x=900, confidence=0.75)
+            else:
+                row.update(x=None, z=None, source="missing", confidence=0)
+        after = pa.Table.from_pylist(rows, schema=before.schema)
+        report = evaluate(after, self.csv, baseline=before)
+        shared = report["fight"]["paired"]["shared_confidence"]
+        self.assertEqual(shared["count"], 1)
+        self.assertAlmostEqual(shared["baseline_log_loss"], -np.log(before["confidence"][0].as_py()))
+        self.assertAlmostEqual(shared["candidate_log_loss"], -np.log(0.25))
+        self.assertEqual(report["all"]["eligible"], 10)
+        self.assertEqual(report["all"]["returned"], 1)
+
     def test_paired_command(self):
         self.run_rows(self.rows)
         args = [str(self.path), str(self.csv), "--baseline", str(self.path)]
@@ -181,6 +206,8 @@ class EvaluationTests(unittest.TestCase):
             main(args)
         self.assertIn("Baseline 8/10", s.getvalue())
         self.assertIn("Gained 0   Lost 0", s.getvalue())
+        self.assertIn("Shared returns 9", s.getvalue())
+        self.assertIn("Log loss", s.getvalue())
 
     def test_command(self):
         expected = self.run_rows(self.rows)

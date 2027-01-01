@@ -193,6 +193,7 @@ class CalibrationTests(unittest.TestCase):
         self.assertEqual(report["returned_accuracy"], 0.5)
         self.assertAlmostEqual(report["mean_confidence"], 0.7)
         self.assertAlmostEqual(report["brier"], 0.2)
+        self.assertAlmostEqual(report["log_loss"], -(np.log(0.8) + np.log(0.4)) / 2)
         self.assertAlmostEqual(report["ece"], 0.4)
         json.dumps(report, allow_nan=False)
 
@@ -213,11 +214,23 @@ class CalibrationTests(unittest.TestCase):
         self.assertEqual(report["bins"][0]["count"], 1)
         self.assertEqual(report["returned"], 2)
 
+    def test_log_loss_handles_certainty_and_tiny_probabilities(self):
+        for p, expected in (
+            ([1, 0], 0),
+            ([0, 1], -np.log(1e-12)),
+            ([1e-20, 1], -np.log(1e-12)),
+            ([0.5, 0.5], np.log(2)),
+        ):
+            with self.subTest(p=p), np.errstate(divide="raise", invalid="raise"):
+                report = calibration(self.xy, self.target, self.mask, [[*p, np.nan, np.nan]])
+                self.assertAlmostEqual(report["log_loss"], expected)
+                json.dumps(report, allow_nan=False)
+
     def test_no_returns(self):
         self.xy.fill(np.nan)
         report = calibration(self.xy, self.target, self.mask, np.zeros_like(self.p))
         self.assertEqual(report["coverage"], 0)
-        for key in ("mean_confidence", "returned_accuracy", "brier", "ece"):
+        for key in ("mean_confidence", "returned_accuracy", "brier", "log_loss", "ece"):
             self.assertIsNone(report[key])
         self.assertEqual(sum(row["count"] for row in report["bins"]), 0)
         json.dumps(report, allow_nan=False)

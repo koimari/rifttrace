@@ -401,7 +401,9 @@ def calibration(predicted, reference, eligible, confidence):
 
     Confidence has the same [time, champion] shape as the eligibility mask.
     Missing positions count against coverage. Only returned positions enter
-    the probability scores. Empty groups have undefined rates (None).
+    the probability scores. Log loss uses natural logarithms with a floor
+    of 1e-12 on the probability assigned to the observed outcome.
+    Empty groups have undefined rates (None).
     """
     _, _, mask, valid, hit = _outcomes(predicted, reference, eligible, 450.0)
     values = np.asarray(confidence)
@@ -411,6 +413,7 @@ def calibration(predicted, reference, eligible, confidence):
     if not (np.isfinite(p) & (p >= 0) & (p <= 1)).all():
         raise ValueError("Returned positions require finite confidence in [0, 1]")
     y = hit[valid]
+    likelihood = np.where(y, p, 1 - p)
 
     # Match the export precision so a float32 score of 0.90 enters the top bin.
     edges = np.arange(1, 10) / 10
@@ -438,6 +441,7 @@ def calibration(predicted, reference, eligible, confidence):
         returned_accuracy=float(y.mean()) if len(p) else None,
         mean_confidence=float(p.mean()) if len(p) else None,
         brier=float(np.mean((p - y) ** 2)) if len(p) else None,
+        log_loss=float(np.mean(-np.log(np.maximum(likelihood, 1e-12)))) if len(p) else None,
         ece=float(np.abs(totals - hits).sum() / len(p)) if len(p) else None,
         bins=bins,
     )

@@ -167,8 +167,11 @@ The event is a position within 450 units of the correct champion. Only returned 
 | --- | --- |
 | `mean_confidence` | Compare with `returned_accuracy` to see whether predictions are too confident on average. |
 | `brier` | Mean squared difference between confidence and the hit indicator. Lower is better. |
+| `log_loss` | Mean negative natural log of the probability assigned to the observed outcome. Lower is better. A confident mistake costs more than an uncertain one. |
 | `ece` | Expected calibration error. Average the absolute confidence gap in each bin, weighted by the number of returns in that bin. |
 | `bins` | Ten equal intervals with sample counts, mean confidence and observed accuracy. Each includes its lower edge. Only the last includes its upper edge. |
+
+For log loss, a correct position with confidence 0.9 contributes −ln(0.9), about 0.105. An incorrect one contributes −ln(0.1), about 2.303. The calculation floors the probability of the observed outcome at `1e-12` so a wrong prediction with absolute certainty still gives a finite value. With no returns, log loss is undefined (`None`).
 
 Empty bins have a count of zero and undefined rates (`None`). Check sample counts before interpreting a bin. Repeat with separate masks for detections, estimates and crowded moments to see where a pooled result hides errors.
 
@@ -297,6 +300,8 @@ python -m rifttrace.evaluate refined.parquet reference.csv --baseline paths.parq
 The two exports must have the same roster. Each aligns independently to the reference by video time. If one export starts later or ends earlier, it gets a miss for every living player outside its window. Use matching windows to isolate a change in tracking.
 
 Read `paired` under `all`, `clusters` or `fight`. A gain is a position only the new run got right. A loss is one only the baseline got right. The transition table uses baseline outcomes as rows and new outcomes as columns. For example, `missing.misplaced` counts gaps filled with a wrong position. The CLI prints the change in percentage points. JSON gives `coverage_change` as a fraction. Confidence and source summaries describe the new run.
+
+Compare log loss under `paired.shared_confidence`. This uses just the positions that both runs returned. Each run is scored against the reference using its own coordinates and confidence. If the baseline returned eight positions and the new run returned ten, the shared comparison uses eight. The new run's `confidence.log_loss` uses all ten. Always read the shared count alongside the full accuracy and missing counts.
 
 For a custom comparison in Python, align the timestamps and champion order first. Keep missing rows as pairs of NaNs. Choose the eligible players independently of either export.
 
