@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import shutil
 import subprocess
 import tempfile
@@ -30,6 +31,31 @@ class ReplayTests(unittest.TestCase):
     def test_reject_featureless_example(self):
         with self.assertRaisesRegex(ValueError, "contrast"):
             replays.match(self.badge[None], (self.badge * 0)[None])
+
+    def test_fixed_overlay_examples_work_with_one_frame_or_a_stream(self):
+        examples = np.stack([self.badge, self.other])
+        detector = replays.OverlayMatcher(examples)
+        examples.fill(0)  # A decoder may reuse the original buffer.
+        frames = np.stack([self.badge, self.other, self.badge * 0, 255 - self.badge])
+        expected = [True, True, False, False]
+        np.testing.assert_array_equal(detector.match(frames), expected)
+        self.assertEqual([detector.matches(frame) for frame in frames], expected)
+        frames[2:] = self.other
+        np.testing.assert_array_equal(detector.match(frames)[:2], expected[:2])
+        np.testing.assert_array_equal(detector.match(frames[:2]), expected[:2])
+        self.assertEqual(detector.match(frames[:0]).shape, (0,))
+        with self.assertRaisesRegex(ValueError, "finite"):
+            detector.matches(np.full(self.badge.shape, np.nan))
+        # A prepared matcher must reject a different crop shape, even at equal area.
+        with self.assertRaisesRegex(ValueError, "shape"):
+            detector.matches(self.badge.reshape(16, 64))
+
+    def test_invalid_overlay_inputs(self):
+        for values in [self.badge, self.badge[None, ..., None], np.empty((0, 8, 8))]:
+            with self.subTest(shape=values.shape), self.assertRaises(ValueError):
+                replays.OverlayMatcher(values)
+        with self.assertRaisesRegex(ValueError, "contrast"):
+            replays.OverlayMatcher(np.stack([self.badge, self.badge * 0]))
 
     def test_half_open_ranges_drop_flashes_and_bridge_short_dropouts(self):
         flags = [True] * 5 + [False] * 3 + [True] * 5 + [False] * 4 + [True] * 4
@@ -91,6 +117,12 @@ class ReplayTests(unittest.TestCase):
             )
             spans = replays.scan(path, (8, 10, 32, 32), [0.8])
             self.assertEqual(spans, [(0.5, 1.2), (3.0, 4.2)])
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                replays.main([str(path), "--at", "0.8", "--roi", "8", "10", "32", "32", "--json"])
+            self.assertEqual(json.loads(out.getvalue())["intervals"], [
+                {"start_s": 0.5, "end_s": 1.2},
+                {"start_s": 3.0, "end_s": 4.2},
+            ])
             # The three-frame return at 2.0 s is short enough to bridge.
             missing = replays.scan(path, (8, 10, 32, 32), [0.8], missing=True)
             self.assertEqual(missing, [(0, 0.5), (1.2, 3.0), (4.2, 5.0)])
@@ -201,3 +233,22 @@ class ReplayTests(unittest.TestCase):
             replays.main(argv)
         self.assertEqual(out.getvalue().strip(), "--exclude 21.1 31.2")
         self.assertIn("review", err.getvalue().lower())
+
+    def test_json_distinguishes_review_candidates_without_suggesting_exclusions(self):
+        for option, kind, spans in [
+            ("--at", "badge_match", [(0.25, 0.85), (3.25, 5.75)]),
+            ("--live-at", "live_overlay_gap", [(1.25, 2.05)]),
+            ("--live-at", "live_overlay_gap", []),
+        ]:
+            with (
+                self.subTest(option=option, spans=spans),
+                patch.object(replays, "scan", return_value=spans),
+                contextlib.redirect_stdout(io.StringIO()) as out,
+            ):
+                replays.main(["v.mp4", option, "2", "--roi", "8", "4", "32", "32", "--json"])
+                self.assertEqual(json.loads(out.getvalue()), {
+                    "kind": kind,
+                    "review_required": True,
+                    "roi_xywh": [8, 4, 32, 32],
+                    "intervals": [{"start_s": a, "end_s": b} for a, b in spans],
+                })

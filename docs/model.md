@@ -73,6 +73,50 @@ Check the game clock and look for a smaller live view inside the replay. A trans
 
 The same option works with `--at`. Even with `--example-video`, images come from the recording being scanned. Printed times and suggested exclusions stay unchanged. With no candidates, the scanner creates no directory. Keep the JPEGs private if the footage is private.
 
+### Reviewing candidates in code
+
+Use `--json` with either scan to collect intervals for review. You can save the images and the report in one pass.
+
+```sh
+python -m rifttrace.replays game.mp4 --live-at 120 --roi 948 24 24 36 \
+  --start 120 --end 420 --review-dir review --json > candidates.json
+```
+
+For one gap, the report might look like this.
+
+```json
+{
+  "kind": "live_overlay_gap",
+  "review_required": true,
+  "roi_xywh": [948, 24, 24, 36],
+  "intervals": [{"start_s": 207.1, "end_s": 227.8}]
+}
+```
+
+Badge scans use `"kind": "badge_match"`. Each interval includes its start and stops before its end. Times refer to the scanned video, even with a separate example recording. An empty list means the scan found no candidates. Review the footage before excluding any time from tracking.
+
+### Checking one frame at a time
+
+When a replay keeps the minimap on screen, the scoreboard can provide a second clue. Pick a fixed symbol you saw earlier during live play. This example assumes OpenCV frames at the same resolution and uses the rectangle from the previous example.
+
+```python
+import cv2
+import numpy as np
+from rifttrace.replays import OverlayMatcher
+
+def symbol(frame):
+    crop = frame[24:60, 948:972]
+    return cv2.cvtColor(cv2.resize(crop, (32, 32)), cv2.COLOR_BGR2GRAY)
+
+matcher = OverlayMatcher(np.stack([symbol(earlier_live_frame)]))
+if not matcher.matches(symbol(current_frame)):
+    print("Check the scoreboard and minimap")
+```
+
+Use an array of grayscale crops shaped `(examples, height, width)` on a 0–255 scale. For a batch of crops with the same dimensions, `matcher.match(crops)` returns one Boolean per frame. A match against any example is enough. Use separate matchers for different locations.
+
+The matcher checks the current crop immediately. The video scanner waits for a sustained run and joins nearby intervals. If a prediction must use only information available at that moment, choose examples from earlier footage and keep the raw frame decisions. A match alone cannot confirm that the game clock is current.
+
 ### Marking known replays
 
 Use the video player's timeline, including when you set `--start`. This example tracks the minute beginning at 300 seconds, with two replay intervals.

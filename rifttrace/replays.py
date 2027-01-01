@@ -1,6 +1,7 @@
 """Locate repeated replay badges or gaps in a live overlay for review before tracking."""
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -11,21 +12,51 @@ from .fast_decode import iter_minimap_batches, probe_video
 from .review import write_reviews
 
 
-def match(frames, examples):
-    """Match fixed-location grayscale crops by normalized cross-correlation."""
+class OverlayMatcher:
+    """Compare grayscale crops against fixed examples from one overlay location.
 
-    def normalize(images):
+    Supply one or more examples as an (N, height, width) array on a 0–255
+    intensity scale. Each call is independent. No waiting for later frames
+    or joining adjacent intervals.
+    """
+
+    def __init__(self, examples: np.ndarray):
+        examples = np.asarray(examples)
+        if examples.ndim != 3 or not all(examples.shape):
+            raise ValueError("Expected at least one grayscale crop with shape (N, H, W).")
+        self._shape = examples.shape[1:]
+        self._templates, contrast = self._normalize(examples)
+        if (contrast < 15).any():
+            raise ValueError("Low contrast in overlay example. Check the time and crop.")
+
+    @staticmethod
+    def _normalize(images):
         pixels = images.astype(np.float32).reshape(len(images), -1)
+        if not np.isfinite(pixels).all():
+            raise ValueError("Overlay crops must contain finite pixel values.")
         pixels -= pixels.mean(axis=1, keepdims=True)
         scale = pixels.std(axis=1, keepdims=True)
         return pixels / np.maximum(scale, 1), scale
 
-    templates, contrast = normalize(examples)
-    if (contrast < 15).any():
-        raise ValueError("Low contrast in overlay example. Check the time and crop.")
-    pixels, scale = normalize(frames)
-    similarity = (pixels @ templates.T) / pixels.shape[1]
-    return (scale[:, 0] >= 15) & (similarity.max(axis=1) >= 0.85)
+    def match(self, frames: np.ndarray) -> np.ndarray:
+        """Return a Boolean per crop, true if any example matches."""
+        frames = np.asarray(frames)
+        if frames.ndim != 3 or frames.shape[1:] != self._shape:
+            raise ValueError(f"Expected a batch of grayscale crops of shape {self._shape}.")
+        if len(frames) == 0:
+            return np.empty(0, dtype=bool)
+        pixels, scale = self._normalize(frames)
+        similarity = (pixels @ self._templates.T) / pixels.shape[1]
+        return (scale[:, 0] >= 15) & (similarity.max(axis=1) >= 0.85)
+
+    def matches(self, frame: np.ndarray) -> bool:
+        """Check a single grayscale crop of shape (height, width)."""
+        return bool(self.match(np.asarray(frame)[None])[0])
+
+
+def match(frames, examples):
+    """Match fixed-location grayscale crops by normalized cross-correlation."""
+    return OverlayMatcher(examples).match(frames)
 
 
 def intervals(flags):
@@ -77,10 +108,10 @@ def scan(video, box, times, start=0.0, end=None, *, example_video=None, missing=
         if not sample:
             raise ValueError(f"No frame decoded at {t} seconds. Choose another example.")
         examples.append(sample[0][0])
-    templates = np.stack(examples)
+    matcher = OverlayMatcher(np.stack(examples))
     flags = []
     for frames in batches(video, start, end):
-        matches = match(frames, templates)
+        matches = matcher.match(frames)
         flags.extend((~matches if missing else matches).tolist())
     if not flags or len(flags) < (end - start) * 10 - 2:
         raise RuntimeError("Video ended before the requested scan finished.")
@@ -120,6 +151,10 @@ def main(argv=None):
     parser.add_argument("--start", type=float, default=0)
     parser.add_argument("--end", type=float)
     parser.add_argument(
+        "--json", action="store_true",
+        help="Print intervals for review as JSON with start and end in video seconds.",
+    )
+    parser.add_argument(
         "--review-dir", type=Path,
         help="Save a local JPEG with full frames and overlay crops for each candidate. "
              "Choose a new directory.",
@@ -138,6 +173,15 @@ def main(argv=None):
             print(f"Review images saved in {args.review_dir}", file=sys.stderr)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
+    if args.json:
+        report = {
+            "kind": "live_overlay_gap" if args.live_at is not None else "badge_match",
+            "review_required": True,
+            "roi_xywh": args.roi,
+            "intervals": [{"start_s": lo, "end_s": hi} for lo, hi in spans],
+        }
+        print(json.dumps(report, indent=2, allow_nan=False))
+        return
     if args.live_at is not None:
         if not spans:
             print("No sustained gaps in the live overlay.", file=sys.stderr)

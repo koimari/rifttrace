@@ -144,6 +144,8 @@ When replay graphics vary, [look for gaps in the live scoreboard](docs/model.md#
 
 Add [`--review-dir review`](docs/model.md#reviewing-candidates-side-by-side) to either scan to save a JPEG per interval. Each image pairs video frames with a close-up of the overlay so you can spot transitions and split screens.
 
+For a review queue, add [`--json`](docs/model.md#reviewing-candidates-in-code) to get start and end times in video seconds. If you already decode frames in Python, [check one frame at a time](docs/model.md#checking-one-frame-at-a-time) with `OverlayMatcher`.
+
 To check movement between two points, [score the whole route](docs/model.md#did-the-whole-route-match) or [compare departure and arrival times](docs/model.md#when-did-the-player-move). A path can leave at the right time and still end up in the wrong part of the map.
 
 ## Research
