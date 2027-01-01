@@ -382,6 +382,65 @@ def _movement_events(paths):
     return departure, arrival, destination
 
 
+def arrival_score(probability, reference, eligible, *, fallback=None):
+    """Score the joint distribution of first arrival step and destination.
+
+    For T samples including the start, use 1 + 100 * (T - 2) columns.
+    Column zero means no new cell occupied for two consecutive samples.
+    For entry at step s, use 1 + 100 * (s - 1) + cell, with x varying
+    fastest. The highest probability wins, ties favor the first column.
+
+    All-NaN rows miss the hard decision. Only full natural-log loss uses
+    the fixed fallback distribution (uniform over columns by default).
+    """
+    target = np.asarray(reference, float)
+    mask = _mask(eligible)
+    if (
+        target.ndim != 3 or target.shape[1] < 3 or target.shape[2] != 2
+        or mask.shape != (len(target),)
+    ):
+        raise ValueError("Supply at least three samples and one flag per route")
+    width = 1 + 100 * (target.shape[1] - 2)
+    p = np.asarray(probability)
+    if p.shape != (len(target), width) or p.dtype.kind not in "iuf":
+        raise ValueError(f"Supply {width} numeric probabilities per route")
+    target = target[mask]
+    if not len(target) or not ((target >= 0) & (target <= 14870)).all():
+        raise ValueError("Select complete reference paths in the range 0 through 14870")
+
+    def validate(rows, required=True):
+        normalized = np.isclose(rows.sum(axis=-1, dtype=float), 1, rtol=0, atol=1e-6)
+        if (
+            ((rows < 0) | (rows > 1)).any()
+            or (required & ~normalized).any()
+        ):
+            raise ValueError("Use probabilities in [0, 1] summing to one")
+
+    prior = np.full(width, 1 / width) if fallback is None else np.asarray(fallback)
+    if prior.shape != (width,) or prior.dtype.kind not in "iuf":
+        raise ValueError(f"Supply one fallback distribution with {width} columns")
+    validate(prior)
+    p = p[mask]
+    returned = ~np.isnan(p).all(axis=1)
+    validate(p, returned)
+
+    _, arrival, cell = _movement_events(target)
+    event = arrival > 0
+    observed = np.where(event, 1 + 100 * (arrival - 1) + cell, 0)
+    hit = returned & (p.argmax(axis=1) == observed)
+    likelihood = p[np.arange(len(p)), observed].astype(float)
+    likelihood[~returned] = prior[observed[~returned]]
+    loss = -np.log(np.maximum(likelihood, 1e-12))
+    return dict(
+        eligible=len(p), returned=int(returned.sum()), events=int(event.sum()),
+        correct=int(hit.sum()), accuracy=float(hit.mean()),
+        correct_arrivals=int((hit & event).sum()),
+        correct_absences=int((hit & ~event).sum()),
+        log_loss=float(loss.mean()),
+        returned_log_loss=float(loss[returned].mean()) if returned.any() else None,
+    )
+
+
 def movement_score(predicted, reference, eligible, *, tolerance=1):
     """Compare departure and arrival on aligned [route, step, 2] paths.
 

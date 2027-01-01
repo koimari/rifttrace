@@ -570,6 +570,32 @@ For each event, `precision` divides correct predictions by calls and `recall` di
 
 Leave gaps as NaNs. An incomplete prediction makes no calls and receives no credit for an absent event. It stays in `eligible`, and its reference events still count toward recall. Check `all_returned` for complete paths and `correct_absences` for complete paths that correctly predict no event.
 
+### How likely was the right destination at the right time?
+
+Use `arrival_score` when a forecast assigns probabilities to several possible destinations and arrival times. A five-second forecast sampled once per second has **401 outcomes**. The player can enter any of 100 cells at seconds 1 through 4, or make no confirmed arrival. The last sample can confirm entry at second 4.
+
+Here the player enters cell 1 at second 1 and stays there through second 2. The forecast gave that outcome a 70% chance.
+
+```python
+import numpy as np
+from rifttrace.metrics import arrival_score
+
+reference = [[[1000, 500], [1500, 500], [1600, 500],
+              [1700, 500], [1800, 500], [1900, 500]]]
+p = np.zeros((1, 401))
+p[0, 0] = 0.30  # no confirmed arrival
+p[0, 2] = 0.70  # second 1, cell 1
+report = arrival_score(p, reference, [True])
+print(report["correct_arrivals"])      # 1
+print(round(report["log_loss"], 3))    # 0.357
+```
+
+For each route, include the start in the sample count `T`. Supply `1 + 100 * (T - 2)` probabilities summing to one. Reserve column 0 for no confirmed arrival. For entry at step `s`, use column `1 + 100 * (s - 1) + cell`. Compute `cell = min(x // 1487, 9) + 10 * min(z // 1487, 9)` in integer map coordinates.
+
+The most probable column must match exactly. Ties favor the lowest column. Read `correct_arrivals` alongside `correct_absences` to see how often a model wins by predicting no arrival. For a timing tolerance on a single predicted path, use [movement_score](#when-did-the-player-move).
+
+Leave a missing row entirely NaN. It counts against accuracy and contributes to `log_loss` through a fixed `fallback` vector. By default every column has equal probability, so no arrival gets just 1/401 in this example. For comparisons, estimate one fallback on separate training games and reuse it across models. Both losses use natural logs with a probability floor of `1e-12`. The `returned_log_loss` excludes missing rows and is `None` when all are missing.
+
 ## Limits
 
 - A broadcast replay can preserve the minimap while showing earlier action. Check the scoreboard, clock and replay indicator before using a track for event timing. Retain these failures in the all-time denominator. The first and last three frames have insufficient temporal context.
