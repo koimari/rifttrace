@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -90,6 +91,42 @@ class ReplayTests(unittest.TestCase):
             )
             spans = replays.scan(path, (8, 10, 32, 32), [0.8])
             self.assertEqual(spans, [(0.5, 1.2), (3.0, 4.2)])
+
+    def test_separate_example_and_scan_timelines(self):
+        target = Path("game.mkv").resolve()
+        example = Path("earlier.mkv").resolve()
+
+        def batches(path, roi, target_fps, start_s, end_s, **kwargs):
+            if path == example:
+                self.assertEqual((start_s, end_s), (12.9, 13))
+                frames = [self.badge]
+            else:
+                self.assertEqual((path, start_s, end_s), (target, 2, 3))
+                frames = [self.other] * 2 + [self.badge] * 6 + [self.other] * 2
+            yield None, None, np.repeat(np.stack(frames)[..., None], 3, axis=3)
+
+        with (
+            patch.object(replays, "probe_video") as probe,
+            patch.object(replays, "iter_minimap_batches", side_effect=batches),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            info = {
+                target: SimpleNamespace(width=640, height=360, duration_s=3),
+                example: SimpleNamespace(width=320, height=180, duration_s=13),
+            }
+            probe.side_effect = info.__getitem__
+            replays.main([
+                str(target), "--example-video", str(example), "--at", "12.9",
+                "--roi", "10", "10", "32", "32", "--start", "2",
+            ])
+            self.assertEqual(out.getvalue().strip(), "--exclude 2.2 2.8")
+            with self.assertRaisesRegex(ValueError, "Badge"):
+                replays.scan(target, (300, 0, 32, 32), [1], example_video=example)
+            with self.assertRaisesRegex(ValueError, "example"):
+                replays.scan(example, (0, 0, 32, 32), [3], example_video=target)
+            with self.assertRaisesRegex(ValueError, "window"):
+                replays.scan(target, (0, 0, 32, 32), [1], end=4, example_video=example)
 
     def test_truncated_scan_cannot_produce_a_partial_report(self):
         frame = np.repeat(self.badge[None, ..., None], 3, axis=3)

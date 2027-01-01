@@ -31,6 +31,15 @@ python -m rifttrace.replays game.mp4 --at 320 --roi 180 12 216 76 --start 300 --
 
 Use the original video resolution for the rectangle. Omit `--start` and `--end` for the whole file. Repeat `--at` for other designs in the same rectangle. Scan again with a different rectangle if the badge moves.
 
+If another recording uses the same badge at the same pixel location, you can reuse an example from it. This command reads the badge at second 320 of `game-one.mp4` and searches the first ten minutes of `game-two.mp4`.
+
+```sh
+python -m rifttrace.replays game-two.mp4 --example-video game-one.mp4 \
+  --at 320 --roi 180 12 216 76 --end 600
+```
+
+Every `--at` refers to the example recording. The scan window and suggested exclusions refer to the recording being searched. Check that the rectangle covers the same artwork in both videos. A sponsor change or a resized overlay can cause missed matches.
+
 The scanner prints suggested `--exclude` arguments in video seconds. It leaves your video and tracks untouched. Review both ends of every match before copying any arguments into the tracking command below. A graphic can appear late, disappear early or accompany a split screen with a live minimap. A missing match gives no assurance that the footage is live.
 
 The scan compares grayscale crops at 10 Hz using normalized cross-correlation. It requires at least 15 gray levels of standard deviation in each crop and a correlation of at least 0.85 for five consecutive samples. It joins qualifying runs separated by up to three samples. This detects recurring artwork and cannot determine which game time the minimap shows.

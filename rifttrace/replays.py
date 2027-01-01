@@ -41,35 +41,43 @@ def intervals(flags):
     return spans
 
 
-def scan(video, box, times, start=0.0, end=None):
-    """Find candidates in video seconds. Examples can be outside the scan window."""
+def scan(video, box, times, start=0.0, end=None, *, example_video=None):
+    """Find intervals in video. Read times from example_video if supplied.
+
+    Both recordings use the same badge rectangle in source pixels.
+    The scan window and returned intervals always refer to video.
+    """
     video = Path(video).resolve()
     info = probe_video(video)
+    source = video if example_video is None else Path(example_video).resolve()
+    example = info if source == video else probe_video(source)
     end = info.duration_s if end is None else end
     if not 0 <= start < end <= info.duration_s:
         raise ValueError("Check the scan window against the video duration.")
-    if not times or not all(0 <= t < info.duration_s for t in times):
-        raise ValueError("Choose an example time inside the video.")
+    if not times or not all(0 <= t < example.duration_s for t in times):
+        raise ValueError("Choose a time inside the example recording.")
     x, y, w, h = box
-    if min(x, y) < 0 or min(w, h) < 8 or x + w > info.width or y + h > info.height:
-        raise ValueError("Badge must fit inside the frame and measure at least 8 by 8 pixels.")
+    if min(x, y) < 0 or min(w, h) < 8 or any(
+        x + w > frame.width or y + h > frame.height for frame in (info, example)
+    ):
+        raise ValueError("Badge must fit in each frame and measure at least 8 by 8 pixels.")
     roi = dict(x=x, y=y, w=w, h=h)
 
-    def batches(lo, hi):
+    def batches(path, lo, hi):
         for _, _, frames in iter_minimap_batches(
-            video, roi, target_fps=10, start_s=lo, end_s=hi, out_size=32, threads=2
+            path, roi, target_fps=10, start_s=lo, end_s=hi, out_size=32, threads=2
         ):
             yield np.stack([cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in frames])
 
     examples = []
     for t in times:
-        sample = list(batches(t, min(t + 0.3, info.duration_s)))
+        sample = list(batches(source, t, min(t + 0.3, example.duration_s)))
         if not sample:
             raise ValueError(f"No frame decoded at {t} seconds. Choose another example.")
         examples.append(sample[0][0])
     templates = np.stack(examples)
     flags = []
-    for frames in batches(start, end):
+    for frames in batches(video, start, end):
         flags.extend(match(frames, templates).tolist())
     if not flags or len(flags) < (end - start) * 10 - 2:
         raise RuntimeError("Video ended before the requested scan finished.")
@@ -80,11 +88,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("video", type=Path)
     parser.add_argument(
+        "--example-video", type=Path,
+        help="Read all badge examples from another recording with the same overlay layout.",
+    )
+    parser.add_argument(
         "--at",
         type=float,
         action="append",
         required=True,
-        help="Video second showing the badge. Repeat for other designs at the same location.",
+        help="Badge time in seconds in the example recording or, by default, the video "
+             "being scanned. Repeat for other designs at the same location.",
     )
     parser.add_argument(
         "--roi",
@@ -98,7 +111,9 @@ def main(argv=None):
     parser.add_argument("--end", type=float)
     args = parser.parse_args(argv)
     try:
-        spans = scan(args.video, args.roi, args.at, args.start, args.end)
+        spans = scan(
+            args.video, args.roi, args.at, args.start, args.end, example_video=args.example_video
+        )
     except ValueError as exc:
         parser.error(str(exc))
     if not spans:
