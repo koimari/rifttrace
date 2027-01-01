@@ -1,0 +1,106 @@
+"""Marked broadcast replays keep their timestamps but cannot supply detections."""
+
+import contextlib
+import io
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import numpy as np
+import pyarrow.parquet as pq
+import torch
+
+from rifttrace import __main__ as cli
+from rifttrace import engine
+
+
+class ExclusionTests(unittest.TestCase):
+    def test_invalid_ranges(self):
+        for lo, hi in [("2", "1"), ("4", "4"), ("-1", "0"), ("nan", "1"), ("1", "inf")]:
+            argv = [
+                "rifttrace",
+                "game.mp4",
+                "examples/roster.json",
+                "--out",
+                "paths.parquet",
+                "--icons",
+                "icons",
+                "--map",
+                "map.png",
+                "--exclude",
+                lo,
+                hi,
+            ]
+            with self.subTest(lo=lo, hi=hi), patch.object(sys, "argv", argv):
+                with (
+                    contextlib.redirect_stderr(io.StringIO()) as err,
+                    self.assertRaises(SystemExit),
+                ):
+                    cli.main()
+                self.assertIn("--exclude requires finite video seconds", err.getvalue())
+
+    def test_exclusion_precedes_temporal_sampling_and_survives_recovery(self):
+        # This clip starts at 10.1 s. A replay crosses the decoder batch boundary.
+        start = 10.1
+        frames = np.zeros((20, 32, 32, 3), dtype=np.uint8)
+        frames[7:12] = 255
+        frames[14] = 255
+        batches = [(np.arange(i, i + 10), None, frames[i : i + 10]) for i in (0, 10)]
+        players = [dict(participant_id=i + 1, champion=str(i)) for i in range(10)]
+        model, gate, runner = Mock(), Mock(), Mock()
+        model.encode_prototypes.return_value = (None, None)
+        gate.is_live_batch.side_effect = lambda images: np.ones(len(images), dtype=bool)
+
+        def observe(clips, ids, **kwargs):
+            self.assertFalse(clips.any(), "A replay pixel reached the detector")
+            keys = (
+                "scores",
+                "reid_sim",
+                "reid_margin",
+                "fused_score",
+                "cx_px",
+                "cy_px",
+                "x_norm",
+                "y_norm",
+            )
+            return {"crop_count": 0, **{key: torch.zeros(len(ids), 10, 4) for key in keys}}
+
+        runner.process_chunk.side_effect = observe
+        with (
+            patch.object(engine, "build_proto_icons", return_value=np.zeros((10, 3, 32, 32))),
+            patch.object(engine, "_calibrate_gate", return_value=gate),
+            patch.object(engine, "BatchedWorldModelRunner", return_value=runner),
+            patch.object(engine, "iter_minimap_batches", return_value=iter(batches)),
+        ):
+            peaks, fis, n, *_ = engine.extract_candidates(
+                model,
+                True,
+                torch.device("cpu"),
+                None,
+                players,
+                {},
+                start,
+                start + 2,
+                np.zeros((260, 260, 3), dtype=np.uint8),
+                use_bank=False,
+                exclude=[(11.5, 11.6), (10.8, 11.1), (11.0, 11.3)],
+            )
+        self.assertEqual(n, 20)
+        self.assertEqual(fis, [3, 4, 5, 6, 12, 13, 15, 16])
+        xy = np.full((len(fis), 10, 2), np.nan)
+        xy[3] = 1000
+        xy, kind, scores = cli.recover(xy, np.ones(xy.shape[:2]), np.array(fis))
+        xy = cli.refine_gaps(xy, kind, scores, peaks, fis)
+        self.assertEqual(kind[4, 0], 0, "Recovery crossed the replay")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "paths.parquet"
+            cli.export(path, players, start, n, fis, xy, kind, scores, 5)
+            data = pq.read_table(path)
+        self.assertEqual(data["video_ms"].to_pylist()[::10], [10100, 10600, 11100, 11600])
+        self.assertEqual(
+            data["source"].to_pylist()[::10], ["unavailable", "held", "unavailable", "missing"]
+        )
+        self.assertEqual(data["confidence"][20].as_py(), 0)
+        self.assertIsNone(data["x"][20].as_py())

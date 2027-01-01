@@ -19,6 +19,19 @@ RiftTrace is an offline tracker for standard 5v5 League of Legends spectator foo
 
 The output uses a 0–14,870 coordinate range. X increases eastward. Z increases northward. Timestamps are milliseconds from the beginning of the video, including any offset selected with `--start`. Sampling at 2 Hz keeps every fifth row per player after 10 Hz tracking.
 
+### Marking known replays
+
+Use the video player's timeline, including when you set `--start`. This example tracks the minute beginning at 300 seconds, with two replay intervals.
+
+```sh
+rifttrace game.mp4 examples/roster.json --icons assets --map assets/map11.png \
+  --start 300 --end 360 --exclude 315 327.5 --exclude 341 346 --estimate-gaps --out minute.parquet
+```
+
+The first interval includes 315.0 seconds and ends just before 327.5. Overlaps are allowed. RiftTrace marks these samples unavailable before building detector clips. They cannot supply observations or temporal neighbors, and interpolation stops at each gap. Export timestamps remain unchanged at either sampling rate. Each excluded row has null coordinates, zero confidence and source `unavailable`. Keep these rows in all-time scoring.
+
+The recording still supplies the initial crop, background and gate calibration. Choose a window with some usable minimap footage. If no live frames remain, extraction reports an error.
+
 ### Experimental path refinement
 
 `--refine-gaps` includes the recovery step above. The [refinement pass](../rifttrace/refinement.py) runs at 10 Hz before output sampling. It takes three steps.

@@ -91,6 +91,10 @@ def main():
     group.add_argument("--roi", type=int, nargs=4, metavar=("X", "Y", "WIDTH", "HEIGHT"))
     parser.add_argument("--start", type=float, default=0)
     parser.add_argument("--end", type=float)
+    parser.add_argument(
+        "--exclude", type=float, nargs=2, metavar=("START", "END"), action="append", default=[],
+        help="Mark a replay unavailable in absolute video seconds [START, END). Repeat as needed.",
+    )
     parser.add_argument("--hz", type=int, choices=(2, 10), default=10)
     recovery = parser.add_mutually_exclusive_group()
     recovery.add_argument(
@@ -107,6 +111,9 @@ def main():
         "--device", choices=("cpu", "cuda"), default="cuda" if torch.cuda.is_available() else "cpu"
     )
     args = parser.parse_args()
+    for lo, hi in args.exclude:
+        if not 0 <= lo < hi < float("inf"):
+            parser.error("--exclude requires finite video seconds with 0 <= START < END")
     t = time.perf_counter()
     cv2.setNumThreads(2)
     torch.set_num_threads(2)
@@ -136,7 +143,7 @@ def main():
     )
     model.eval()
     peaks, fis, n, *_ = extract_candidates(
-        model, True, device, video, players, roi, args.start, end, bg
+        model, True, device, video, players, roi, args.start, end, bg, exclude=args.exclude
     )
     xy, score = track(peaks, fis)
     kind = np.isfinite(xy[..., 0]).astype(np.uint8)

@@ -769,8 +769,9 @@ def extract_candidates(
     crop_conf_thresh=0.15,
     reid_weight=0.35,
     sync_for_timing=False,
+    exclude=(),
 ):
-    """Return raw peaks for independent tracking. No reference events or game IDs required."""
+    """Extract peaks outside the given half-open intervals in absolute video seconds."""
     teams_np = np.array(
         [0 if p["participant_id"] <= 5 else 1 for p in roster_players], dtype=np.int64
     )
@@ -846,6 +847,11 @@ def extract_candidates(
 
         tg0 = time.perf_counter()
         is_live = gate.is_live_batch(batch_bgr)
+        if exclude:
+            # Use the export clock to avoid floating-point drift at replay boundaries.
+            seconds = (round(start_s * 1000) + np.asarray(fis) * 100) / 1000
+            for lo, hi in exclude:
+                is_live &= ~((seconds >= lo) & (seconds < hi))
         timings["gate"] += time.perf_counter() - tg0
 
         n_b = len(fis)

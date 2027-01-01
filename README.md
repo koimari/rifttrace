@@ -30,6 +30,7 @@ The first command downloads the map and portraits from Riot. The second reads th
 | To… | Use |
 | --- | --- |
 | Check one minute of video | `--start 300 --end 360` in video seconds |
+| Mark a known replay as unavailable | `--exclude 315 327.5` in video seconds. Repeat for each replay. |
 | Sample twice per second | `--hz 2` |
 | Specify a minimap manually | Replace `--map assets/map11.png` with `--roi X Y WIDTH HEIGHT` in pixels |
 | Estimate gaps between observations | Add `--estimate-gaps` for spectator recordings |
@@ -82,7 +83,9 @@ A missing position counts as a failure. A correct position must be within **450 
 
 The recovery rows use `--estimate-gaps`. Both games informed development, so these scores do not establish accuracy on new footage or for the experimental refinement. Gap recovery can assign a position to the wrong champion. It is **off by default**. [See counts, failure modes and evaluation protocol](docs/model.md#evaluation).
 
-**Check for broadcast replays before using a trace.** A replay can show a perfectly readable minimap from an earlier moment. The tracker can return a high-confidence position at the wrong game time. Compare the broadcast clock with the video timestamp when reviewing a play.
+**Check for broadcast replays before using a trace.** A replay can show a perfectly readable minimap from an earlier moment. The tracker can return a high-confidence position at the wrong game time. Compare the broadcast clock and replay indicator with the video timestamp.
+
+If you know when a replay starts and ends, [mark that interval](docs/model.md#marking-known-replays) with `--exclude`. Its rows stay in the export with null coordinates and zero confidence. Recovery leaves the interval empty.
 
 ## Research
 
