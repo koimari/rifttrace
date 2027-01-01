@@ -645,6 +645,28 @@ With `by_class=True`, the `departure` and `stay` entries group routes by what ac
 
 This measures the probability of movement. Use [route accuracy](#did-the-whole-route-match) to check where the player went.
 
+### Can I trust a 20% chance of departure?
+
+Among similar forecasts near 20%, roughly one player in five should leave. Check this on games held out from training. Use the same reference paths and eligibility mask as above.
+
+```python
+report = departure_score(probability, reference, [True, True, True], reliability=True)
+stats = report["reliability"]
+print(report["returned"], report["eligible"])  # 2 of 3
+for group in stats["bins"]:
+    if group["count"]:
+        print(group["count"], group["mean_probability"], group["event_rate"])
+```
+
+The ten bins span 0 to 1 in steps of 0.1. A boundary value enters the higher bin, with 1 included in the last bin. Compare the mean forecast with the observed departure rate in each bin. Check counts first. The two calls above illustrate the output and are too few to assess calibration.
+
+- `ece` averages the absolute gap in each bin, weighted by its share of calls. A small value can hide errors in rare teamfights. Score those separately.
+- `brier` averages the squared error between each probability and its binary outcome. Lower is better.
+
+Both metrics use returned probabilities only. Missing forecasts still reduce accuracy and the fallback still enters full log loss. With no returns, both metrics are `None`.
+
+**Is the player still at least 450 units away at the end?** Supply just the start and final point of each complete reference path and probabilities trained for that event. A player who goes out and comes back now counts as a stay. Keep the same eligible routes for the comparison.
+
 ### Does the model rank likely departures higher?
 
 Imagine two players with departure probabilities of 0.4 and 0.1. Only the first one leaves. The model ranked them correctly, but neither probability reached the 0.5 decision threshold. Add `ranking=True` to check whether the scores distinguish movers from players who stay nearby.

@@ -452,7 +452,8 @@ def _departure_ranking(p, event):
 
 
 def departure_score(
-    probability, reference, eligible, *, fallback=0.5, by_class=False, ranking=False
+    probability, reference, eligible, *, fallback=0.5, by_class=False, ranking=False,
+    reliability=False,
 ):
     """Score one departure probability per route over the supplied horizon.
 
@@ -470,6 +471,10 @@ def departure_score(
     departures from stays across thresholds. Average precision and ROC AUC
     require both classes among returned calls. Missing calls never enter
     the ranking, even when a fallback is supplied for log loss.
+
+    Set reliability=True to compare returned departure probabilities with
+    observed event rates in ten equal-width bins. Brier score and expected
+    calibration error (ECE) also exclude missing calls.
     """
     target = np.asarray(reference, float)
     p = np.asarray(probability)
@@ -487,6 +492,7 @@ def departure_score(
         raise ValueError("Use one fallback probability in [0, 1]")
     if p.dtype.kind not in "iuf":
         raise ValueError("Use numeric departure probabilities")
+    dtype = p.dtype
     p = p[mask].astype(float)
     returned = ~np.isnan(p)
     if ((p < 0) | (p > 1)).any():
@@ -526,6 +532,10 @@ def departure_score(
         )
     if ranking:
         report["ranking"] = _departure_ranking(p[returned], event[returned])
+    if reliability:
+        report["reliability"] = _reliability(
+            p[returned], event[returned], dtype, mean_key="mean_probability", rate_key="event_rate"
+        )
     return report
 
 
@@ -772,33 +782,45 @@ def calibration(predicted, reference, eligible, confidence):
     p = _probabilities(values, valid)
     y = hit[valid]
 
-    # Match the export precision so a float32 score of 0.90 enters the top bin.
-    edges = np.arange(1, 10) / 10
-    if np.issubdtype(values.dtype, np.floating):
-        edges = edges.astype(values.dtype)
-    index = np.searchsorted(edges, p, side="right")
-    counts = np.bincount(index, minlength=10)
-    totals = np.bincount(index, weights=p, minlength=10)
-    hits = np.bincount(index, weights=y, minlength=10)
-    bins = [
-        dict(
-            lower=i / 10,
-            upper=(i + 1) / 10,
-            count=int(n),
-            mean_confidence=float(totals[i] / n) if n else None,
-            accuracy=float(hits[i] / n) if n else None,
-        )
-        for i, n in enumerate(counts)
-    ]
+    stats = _reliability(p, y, values.dtype, mean_key="mean_confidence", rate_key="accuracy")
     return dict(
         eligible=int(mask.sum()),
         returned=len(p),
         correct=int(y.sum()),
         coverage=float(y.sum() / mask.sum()),
-        returned_accuracy=float(y.mean()) if len(p) else None,
-        mean_confidence=float(p.mean()) if len(p) else None,
-        brier=float(np.mean((p - y) ** 2)) if len(p) else None,
+        returned_accuracy=stats["accuracy"],
+        mean_confidence=stats["mean_confidence"],
+        brier=stats["brier"],
         log_loss=_binary_log_loss(p, y),
-        ece=float(np.abs(totals - hits).sum() / len(p)) if len(p) else None,
-        bins=bins,
+        ece=stats["ece"],
+        bins=stats["bins"],
     )
+
+
+def _reliability(p, y, dtype, *, mean_key, rate_key):
+    """Compare returned probabilities with binary event frequencies."""
+    # Match the export precision so a float32 score of 0.90 enters the top bin.
+    edges = np.arange(1, 10) / 10
+    if np.issubdtype(dtype, np.floating):
+        edges = edges.astype(dtype)
+    index = np.searchsorted(edges, p, side="right")
+    counts = np.bincount(index, minlength=10)
+    totals = np.bincount(index, weights=p, minlength=10)
+    hits = np.bincount(index, weights=y, minlength=10)
+    bins = [
+        {
+            "lower": i / 10,
+            "upper": (i + 1) / 10,
+            "count": int(n),
+            mean_key: float(totals[i] / n) if n else None,
+            rate_key: float(hits[i] / n) if n else None,
+        }
+        for i, n in enumerate(counts)
+    ]
+    return {
+        mean_key: float(p.mean()) if len(p) else None,
+        rate_key: float(y.mean()) if len(p) else None,
+        "brier": float(np.mean((p - y) ** 2)) if len(p) else None,
+        "ece": float(np.abs(totals - hits).sum() / len(p)) if len(p) else None,
+        "bins": bins,
+    }

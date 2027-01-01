@@ -54,6 +54,42 @@ class DepartureTimeTests(unittest.TestCase):
 
 
 class DepartureTests(unittest.TestCase):
+    def test_reliability_compares_probabilities_with_event_rates(self):
+        routes = [path(0, 450, 0), path(0, 0, 0)] * 3
+        p = [0.2, 0.25, 0.8, 0.8, np.nan, 1.0]
+        mask = [1, 1, 1, 1, 1, 0]
+        report = departure_score(p, routes, mask, reliability=True, by_class=True)
+        stats = report.pop("reliability")
+        self.assertEqual(report, departure_score(p, routes, mask, by_class=True))
+        self.assertEqual(stats["event_rate"], 0.5)
+        self.assertAlmostEqual(stats["mean_probability"], 2.05 / 4)
+        self.assertAlmostEqual(stats["brier"], (0.8**2 + 0.25**2 + 0.2**2 + 0.8**2) / 4)
+        self.assertAlmostEqual(stats["ece"], (0.275 + 0.3) / 2)
+        self.assertEqual(stats["bins"][2]["count"], 2)
+        self.assertEqual(stats["bins"][2]["event_rate"], 0.5)
+        self.assertAlmostEqual(stats["bins"][2]["mean_probability"], 0.225)
+        self.assertIsNone(stats["bins"][3]["event_rate"])
+        other = departure_score(p, routes, mask, fallback=0.9, reliability=True, ranking=True)
+        self.assertEqual(stats, other["reliability"])
+        json.dumps(other, allow_nan=False)
+
+    def test_reliability_keeps_export_precision_and_both_endpoints(self):
+        p = np.array([0, 0.9, 1], dtype=np.float32)
+        stats = departure_score(p, [path(0, 450)] * 3, [1] * 3, reliability=True)["reliability"]
+        self.assertEqual(stats["bins"][0]["count"], 1)
+        self.assertEqual(stats["bins"][9]["count"], 2)
+        self.assertEqual(stats["bins"][9]["event_rate"], 1)
+        self.assertAlmostEqual(stats["ece"], 1.1 / 3)
+
+    def test_missing_calls_have_no_reliability_estimate(self):
+        report = departure_score([np.nan], [path(0, 450)], [1], reliability=True)
+        stats = report["reliability"]
+        self.assertEqual(report["correct"], 0)
+        for key in ("brier", "ece", "mean_probability", "event_rate"):
+            self.assertIsNone(stats[key])
+        self.assertEqual([b["count"] for b in stats["bins"]], [0] * 10)
+        json.dumps(report, allow_nan=False)
+
     def test_ranking_groups_ties_and_leaves_misses_in_the_full_score(self):
         routes = [path(0, 450, 0), path(0, 0, 0)] * 3
         p = [0.9, 0.6, 0.6, 0.2, np.nan, 1.0]
