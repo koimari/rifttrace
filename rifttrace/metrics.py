@@ -60,6 +60,37 @@ def score(predicted, reference, eligible, radius=450.0, *, alive=None, teams=Non
     return report
 
 
+def paired_score(baseline, candidate, reference, eligible, radius=450.0):
+    """Compare two runs on the same aligned [time, champion, 2] reference.
+
+    Rows of transitions describe the baseline, columns the candidate. Each
+    eligible position counts once, even if neither run returned a position.
+    Coverage change is a signed fraction of all eligible positions.
+    """
+    def outcomes(xy):
+        _, _, mask, valid, hit = _outcomes(xy, reference, eligible, radius)
+        return {"correct": hit, "misplaced": valid & ~hit, "missing": mask & ~valid}
+
+    before = outcomes(baseline)
+    after = outcomes(candidate)
+    transitions = {
+        old: {new: int((left & right).sum()) for new, right in after.items()}
+        for old, left in before.items()
+    }
+    count = int(np.count_nonzero(eligible))
+    gained = int((after["correct"] & ~before["correct"]).sum())
+    lost = int((before["correct"] & ~after["correct"]).sum())
+    return dict(
+        eligible=count,
+        baseline_correct=int(before["correct"].sum()),
+        candidate_correct=int(after["correct"].sum()),
+        gained=gained,
+        lost=lost,
+        coverage_change=(gained - lost) / count,
+        transitions=transitions,
+    )
+
+
 def group_score(predicted, reference, eligible, radius=450.0):
     """Count ticks where every eligible champion is within radius of its own reference.
 

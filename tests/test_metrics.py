@@ -5,7 +5,45 @@ import unittest
 
 import numpy as np
 
-from rifttrace.metrics import calibration, group_score, score
+from rifttrace.metrics import calibration, group_score, paired_score, score
+
+
+class PairedTests(unittest.TestCase):
+    def test_every_transition_including_unchanged_misses(self):
+        points = [[450, 0], [451, 0], [np.nan, 0]]
+        before = np.repeat([points], 3, axis=0)
+        after = before.transpose(1, 0, 2)
+        target = np.zeros_like(before)
+        mask = np.ones((3, 3), bool)
+        report = paired_score(before, after, target, mask)
+        self.assertEqual(report["eligible"], 9)
+        self.assertEqual(report["gained"], 2)
+        self.assertEqual(report["lost"], 2)
+        self.assertEqual(report["coverage_change"], 0)
+        for row in report["transitions"].values():
+            self.assertEqual(row, dict(correct=1, misplaced=1, missing=1))
+        json.dumps(report, allow_nan=False)
+
+    def test_same_mask_for_both_runs_and_custom_radius(self):
+        target = np.zeros((1, 4, 2))
+        before = [[[500, 0], [0, 0], [np.nan, np.nan], [0, 0]]]
+        after = [[[0, 0], [np.nan, np.nan], [100, 0], [999, 0]]]
+        mask = [[True, True, True, False]]
+        report = paired_score(before, after, target, mask, radius=100)
+        self.assertEqual(report["eligible"], 3)
+        self.assertEqual(report["transitions"]["missing"]["correct"], 1)
+        self.assertEqual(report["transitions"]["correct"]["missing"], 1)
+        self.assertEqual(report["transitions"]["correct"]["misplaced"], 0)
+        self.assertEqual(report["coverage_change"], 1 / 3)
+        for key, xy in [("baseline_correct", before), ("candidate_correct", after)]:
+            self.assertEqual(report[key], score(xy, target, mask, 100)["correct"])
+
+    def test_misaligned_arrays_or_empty_mask(self):
+        target = np.zeros((2, 1, 2))
+        with self.assertRaises(ValueError):
+            paired_score(target, target[:1], target, [[True], [True]])
+        with self.assertRaises(ValueError):
+            paired_score(target, target, target, [[False], [False]])
 
 
 class GroupTests(unittest.TestCase):

@@ -154,6 +154,28 @@ Each incorrect **returned** position counts once. The four counts sum to `return
 
 Proximity alone cannot establish an identity swap. A late estimate or a broadcast replay can also place the prediction near someone else.
 
+### Did gap recovery help?
+
+Compare two exports against the same reference. Align the timestamps and champion order first. Keep missing rows as pairs of NaNs. Choose the eligible players independently of either export.
+
+```python
+import numpy as np
+
+from rifttrace.metrics import paired_score
+
+reference = np.array([[[1000, 500], [2000, 500], [3000, 500]]])
+baseline = np.array([[[np.nan, np.nan], [2020, 500], [np.nan, np.nan]]])
+candidate = np.array([[[1010, 490], [2700, 500], [2200, 500]]])
+report = paired_score(baseline, candidate, reference, [[True, True, True]])
+print(report["gained"], report["lost"])                  # 1 1
+print(report["coverage_change"])                         # 0.0
+print(report["transitions"]["missing"]["misplaced"])     # 1
+```
+
+Both runs get one of three positions right. Recovery finds the first player, loses the second and fills the third gap with an incorrect position. The net change alone hides all three changes.
+
+Read `transitions[before][after]` from baseline to candidate. Each eligible player at each tick counts once. The three states are `correct` (within the radius), `misplaced` (returned outside it) and `missing` (no finite position). The nine counts sum to `eligible`. Multiply `coverage_change` by 100 for the change in percentage points. Use the same comparison on a fighter mask to check for regressions in combat.
+
 ### Was every fighter in the right place?
 
 If four of five fighters are located correctly, player coverage is 80% for that tick. A coach checking the spacing of all five players still lacks a complete view. Use `group_score` to count ticks where **every** eligible player is within 450 units of their own reference position.
