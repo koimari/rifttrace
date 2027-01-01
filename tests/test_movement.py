@@ -3,7 +3,12 @@ import unittest
 
 import numpy as np
 
-from rifttrace.metrics import departure_score, departure_time_score, movement_score
+from rifttrace.metrics import (
+    departure_score,
+    departure_time_score,
+    movement_score,
+    paired_departure_interval,
+)
 
 
 def path(*xs):
@@ -51,6 +56,41 @@ class DepartureTimeTests(unittest.TestCase):
                 departure_time_score([row], [path(0, 0)], [True])
             with self.assertRaises(ValueError):
                 departure_time_score([[1, 0]], [path(0, 0)], [True], fallback=row)
+
+
+class PairedDepartureTests(unittest.TestCase):
+    def test_changed_availability_and_brief_exit_match_individual_scores(self):
+        paths = [path(0, 450, 0), path(0, 0, 0), path(0, 0, 450), path(0, np.nan, 0)]
+        old = [0.25, np.nan, 0.75, 3]
+        new = [0.5, 0.1, np.nan, 4]
+        mask = [1, 1, 1, 0]
+        stats = paired_departure_interval(old, new, paths, mask, [4, 4, 7, 7], fallback=0.2)
+        before, after = [departure_score(p, paths, mask, fallback=0.2) for p in [old, new]]
+        self.assertEqual((stats["eligible"], stats["shared"]), (3, 1))
+        self.assertEqual((stats["baseline_returned"], stats["candidate_returned"]), (2, 2))
+        self.assertEqual(stats["accuracy"]["change"], 1 / 3)
+        self.assertEqual((stats["accuracy"]["lower"], stats["accuracy"]["upper"]), (-1, 1))
+        self.assertAlmostEqual(stats["log_loss"]["change"], after["log_loss"] - before["log_loss"])
+        self.assertAlmostEqual(stats["shared_log_loss"]["change"], -np.log(2))
+        self.assertIsNone(stats["shared_log_loss"]["lower"])
+        json.dumps(stats, allow_nan=False)
+
+    def test_no_shared_calls_and_asymmetric_missingness(self):
+        args = ([np.nan, np.nan], [1, 0], [path(1, 451), path(2, 2)], [1, 1], [0, 1])
+        stats = paired_departure_interval(*args)
+        self.assertEqual(stats["accuracy"]["change"], 1)
+        self.assertEqual(stats["log_loss"]["valid_draws"], 5000)
+        self.assertAlmostEqual(stats["log_loss"]["upper"], -np.log(2))
+        self.assertIsNone(stats["shared_log_loss"]["change"])
+        self.assertEqual(stats["shared_log_loss"]["contributing_blocks"], 0)
+        self.assertEqual(stats["accuracy"], paired_departure_interval(*args, fallback=0)["accuracy"])
+
+    def test_check_both_probabilities_and_one_block_per_route(self):
+        tail = ([path(0, 450)], [1])
+        for a, b, blocks in [([1.2], [0], [1]), ([1], [-1], [2]), ([1], [0], [1, 2]),
+                             ([0], [1], [0.1]), ([1], [], [0])]:
+            with self.subTest(a=a, b=b, blocks=blocks), self.assertRaises(ValueError):
+                paired_departure_interval(a, b, *tail, blocks)
 
 
 class DepartureTests(unittest.TestCase):

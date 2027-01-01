@@ -451,6 +451,76 @@ def _departure_ranking(p, event):
     return result
 
 
+def _departure_targets(reference, eligible, fallback):
+    target = np.asarray(reference, float)
+    mask = _mask(eligible)
+    if (
+        target.ndim != 3 or target.shape[1] < 2 or target.shape[2] != 2
+        or mask.shape != (len(target),)
+    ):
+        raise ValueError("Supply a start and later samples and one flag per route")
+    target = target[mask]
+    if not len(target) or not ((target >= 0) & (target <= 14870)).all():
+        raise ValueError("Select complete reference paths in the range 0 through 14870")
+    prior = np.asarray(fallback)
+    if prior.ndim or prior.dtype.kind not in "iuf" or not 0 <= prior <= 1:
+        raise ValueError("Use one fallback probability in [0, 1]")
+    return mask, _departure_steps(target) > 0, float(prior)
+
+
+def _departure_calls(probability, mask):
+    values = np.asarray(probability)
+    if values.shape != mask.shape or values.dtype.kind not in "iuf":
+        raise ValueError("Use one numeric departure probability per route")
+    p = values[mask].astype(float)
+    if ((p < 0) | (p > 1)).any():
+        raise ValueError("Use probabilities in [0, 1] or NaN for a missing forecast")
+    return p, ~np.isnan(p), values.dtype
+
+
+def paired_departure_interval(
+    baseline, candidate, reference, eligible, blocks, *, fallback=0.5, seed=71,
+):
+    """Compare two departure forecasts on the same routes with 95% block intervals.
+
+    Supply one integer block ID per route. Give dependent routes the same
+    ID so they are resampled together. Each change is candidate minus baseline.
+    Missing calls fail accuracy and use the same fallback for full log loss.
+    Shared log loss includes only routes with both forecasts. A statistic
+    needs two contributing blocks for an interval and one for a point estimate.
+    """
+    mask, event, prior = _departure_targets(reference, eligible, fallback)
+    ids = np.asarray(blocks)
+    if ids.shape != mask.shape or ids.dtype.kind not in "iu":
+        raise ValueError("Provide one integer block ID per route")
+
+    def outcomes(values):
+        p, returned, _ = _departure_calls(values, mask)
+        correct = returned & ((p >= 0.5) == event)
+        loss = _log_losses(np.where(returned, p, prior), event)
+        return returned, correct.astype(int), loss
+
+    old, before, first = outcomes(baseline)
+    new, after, second = outcomes(candidate)
+    shared = old & new
+
+    def interval(delta, include):
+        selected = np.zeros_like(mask)
+        selected[mask] = include
+        change = np.zeros(len(mask))
+        change[selected] = delta[include]
+        return _block_interval(selected[:, None], change, ids, seed, "change")
+
+    all_routes = np.ones(len(event), dtype=bool)
+    return dict(
+        eligible=len(event), baseline_returned=int(old.sum()), candidate_returned=int(new.sum()),
+        shared=int(shared.sum()), fallback=prior,
+        accuracy=interval(after - before, all_routes),
+        log_loss=interval(second - first, all_routes),
+        shared_log_loss=interval(second - first, shared),
+    )
+
+
 def departure_score(
     probability, reference, eligible, *, fallback=0.5, by_class=False, ranking=False,
     reliability=False,
@@ -476,34 +546,13 @@ def departure_score(
     observed event rates in ten equal-width bins. Brier score and expected
     calibration error (ECE) also exclude missing calls.
     """
-    target = np.asarray(reference, float)
-    p = np.asarray(probability)
-    mask = _mask(eligible)
-    if (
-        target.ndim != 3 or target.shape[1] < 2 or target.shape[2] != 2
-        or mask.shape != (len(target),) or p.shape != mask.shape
-    ):
-        raise ValueError("Supply a start and later samples, one probability and one flag per route")
-    target = target[mask]
-    if not len(target) or not ((target >= 0) & (target <= 14870)).all():
-        raise ValueError("Select complete reference paths in the range 0 through 14870")
-    prior = np.asarray(fallback)
-    if prior.ndim or prior.dtype.kind not in "iuf" or not 0 <= prior <= 1:
-        raise ValueError("Use one fallback probability in [0, 1]")
-    if p.dtype.kind not in "iuf":
-        raise ValueError("Use numeric departure probabilities")
-    dtype = p.dtype
-    p = p[mask].astype(float)
-    returned = ~np.isnan(p)
-    if ((p < 0) | (p > 1)).any():
-        raise ValueError("Use probabilities in [0, 1] or NaN for a missing forecast")
-
-    event = _departure_steps(target) > 0
+    mask, event, prior = _departure_targets(reference, eligible, fallback)
+    p, returned, dtype = _departure_calls(probability, mask)
     called = returned & (p >= 0.5)
     hits = int((called & event).sum())
     stays = int((returned & ~called & ~event).sum())
     events = int(event.sum())
-    filled = np.where(returned, p, float(prior))
+    filled = np.where(returned, p, prior)
     report = dict(
         eligible=len(p), returned=int(returned.sum()), events=events,
         correct=hits + stays, accuracy=(hits + stays) / len(p),

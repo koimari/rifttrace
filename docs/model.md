@@ -685,6 +685,39 @@ print(ranked["roc_auc"])                        # 1.0
 
 Both metrics use only returned probabilities. Missing forecasts still reduce accuracy, and the log loss fallback never enters the ranking. If the returned set lacks either departures or stays, both metrics are `None`. Check `departures` and `stays` in the ranking report before comparing small groups such as fighters. Compare models on the same returned routes and report any difference in coverage separately.
 
+### Did the new forecast improve across games?
+
+Compare two sets of probabilities on the same routes with `paired_departure_interval`. Give all routes from a game the same integer ID. The bootstrap samples games together with all their routes and both predictions. This keeps teammates and overlapping forecasts together. Games with more eligible routes contribute more to the score.
+
+```python
+from rifttrace.metrics import paired_departure_interval
+
+routes = [
+    [[0, 0], [450, 0], [0, 0]],  # left and came back
+    [[0, 0], [100, 0], [200, 0]],
+    [[0, 0], [300, 0], [600, 0]],
+]
+comparison = paired_departure_interval(
+    baseline=[0.25, float("nan"), 0.75],
+    candidate=[0.5, 0.1, float("nan")],
+    reference=routes,
+    eligible=[True, True, True],
+    blocks=[4, 4, 7],
+)
+print(comparison["accuracy"]["change"])  # +1/3
+print(comparison["shared"])              # 1 route with both forecasts
+```
+
+All changes are candidate minus baseline. Higher accuracy and lower log loss are better.
+
+| Result | Routes included | Missing forecast |
+| --- | --- | --- |
+| `accuracy` | All eligible | Incorrect |
+| `log_loss` | All eligible | Uses the same `fallback` for both models |
+| `shared_log_loss` | Both models returned a probability | Excluded |
+
+Each result has a `change` and a 95% interval from `lower` to `upper`. With one contributing game the bounds are `None`. With zero, the change is also `None`. The two games above illustrate the API. Use many independent held-out games before drawing conclusions about generalization.
+
 ### How likely is each departure time?
 
 Use `departure_time_score` to evaluate a distribution over the **first** sample at least 450 units from the starting point. At 1 Hz over two seconds, each forecast has three probabilities in this order.
