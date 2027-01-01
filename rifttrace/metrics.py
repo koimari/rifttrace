@@ -17,12 +17,14 @@ def _outcomes(predicted, reference, eligible, radius):
     return xy, target, mask, valid, hit
 
 
-def score(predicted, reference, eligible, radius=450.0, *, alive=None):
+def score(predicted, reference, eligible, radius=450.0, *, alive=None, teams=None):
     """Score [time, champion, 2] positions using [time, champion] masks.
 
     Only eligible players enter the counts. By default they also form the
     comparison set for the swap proxy. When scoring a subset, pass a wider
     alive mask to include other living champions as possible matches.
+    Optionally provide one "blue" or "red" label per champion to break
+    down incorrect returned positions by nearby players' teams.
     """
     xy, target, mask, valid, hit = _outcomes(predicted, reference, eligible, radius)
     comparison = mask if alive is None else np.asarray(alive, bool)
@@ -31,14 +33,31 @@ def score(predicted, reference, eligible, radius=450.0, *, alive=None):
     if not np.isfinite(target[comparison]).all():
         raise ValueError("Living champions require finite reference positions")
     near = np.linalg.norm(xy[:, :, None, :] - target[:, None, :, :], axis=-1) <= radius
-    swap = valid & ~hit & (near & comparison[:, None, :]).any(-1)
-    return dict(
+    near &= comparison[:, None, :]
+    wrong = valid & ~hit
+    swap = wrong & near.any(-1)
+    report = dict(
         eligible=int(mask.sum()),
         returned=int(valid.sum()),
         correct=int(hit.sum()),
         coverage=float(hit.sum() / mask.sum()),
         swap_rate=float(swap.sum() / valid.sum()) if valid.any() else None,
     )
+    if teams is not None:
+        side = np.asarray(teams)
+        if side.shape != (mask.shape[1],) or not np.isin(side, ["blue", "red"]).all():
+            raise ValueError('teams must contain one "blue" or "red" label per champion')
+        same = side[:, None] == side[None, :]
+        # A wrong position is outside the radius of its own champion.
+        ally = (near & same).any(-1)
+        opponent = (near & ~same).any(-1)
+        report["error_proximity"] = dict(
+            teammate_only=int((wrong & ally & ~opponent).sum()),
+            opponent_only=int((wrong & opponent & ~ally).sum()),
+            both=int((wrong & ally & opponent).sum()),
+            neither=int((wrong & ~ally & ~opponent).sum()),
+        )
+    return report
 
 
 def group_score(predicted, reference, eligible, radius=450.0):

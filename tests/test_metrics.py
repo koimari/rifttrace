@@ -81,6 +81,42 @@ class SwapTests(unittest.TestCase):
             score(self.xy, target, self.fighters, alive=[[True] * 4])
 
 
+class TeamProximityTests(unittest.TestCase):
+    def test_partition_is_exclusive_and_counts_players_once(self):
+        # A non-roster order and an eligible subset with bystanders on both sides.
+        target = np.tile([[0, 0], [1800, 0], [1200, 0], [1900, 0]], (6, 1, 1))
+        xy = target.astype(float)
+        xy[:, 0, 0] = [1200, 1900, 1500, 3000, np.nan, 450]
+        eligible = np.tile([True, False, False, False], (6, 1))
+        alive = np.ones_like(eligible)
+        teams = ["red", "blue", "red", "blue"]
+        report = score(xy, target, eligible, alive=alive, teams=teams)
+        self.assertEqual(
+            report.pop("error_proximity"),
+            dict(teammate_only=1, opponent_only=1, both=1, neither=1),
+        )
+        self.assertEqual(report, score(xy, target, eligible, alive=alive))
+        self.assertEqual(report["swap_rate"], 3 / 5)
+        self.assertEqual(report["coverage"], 1 / 6)
+
+    def test_excludes_dead_and_correct_even_at_custom_radius(self):
+        target = [[[0, 0], [300, 0], [400, 0]]]
+        xy = [[[300, 0], [300, 0], [400, 0]]]
+        eligible = [[True, True, False]]
+        result = score(xy, target, eligible, radius=100, teams=["red", "blue", "red"])
+        self.assertEqual(
+            result["error_proximity"],
+            dict(teammate_only=0, opponent_only=1, both=0, neither=0),
+        )
+        json.dumps(result, allow_nan=False)
+
+    def test_requires_one_export_team_per_champion(self):
+        xy = np.zeros((1, 2, 2))
+        for bad in (["blue"], [["red", "blue"]], ["red", "unknown"], [None, "red"]):
+            with self.subTest(teams=bad), self.assertRaisesRegex(ValueError, "teams"):
+                score(xy, xy, [[True, True]], teams=bad)
+
+
 class CalibrationTests(unittest.TestCase):
     def setUp(self):
         self.target = np.zeros((1, 4, 2))

@@ -133,6 +133,27 @@ print(report["coverage"], report["swap_rate"])
 
 Here `live_frame` is a one-dimensional array with one flag per tick. Only eligible players contribute to coverage and only their returned positions enter the swap rate. Supply finite reference positions for every living champion. If you omit `alive`, the swap check considers only eligible players, which can undercount errors when scoring a subset.
 
+### Whose position was nearby?
+
+When an icon disappears in a crowd, the tracker can follow a nearby player. To inspect these errors, pass the team labels in the same order as the champion axis. For example, if your arrays have all five blue players first, use
+
+```python
+teams = ["blue"] * 5 + ["red"] * 5
+report = score(predicted, reference, eligible, alive=alive, teams=teams)
+print(report["error_proximity"])
+```
+
+Each incorrect **returned** position counts once. The four counts sum to `returned - correct`. Missing positions still count against coverage.
+
+| Field | Living players within the scoring radius |
+| --- | --- |
+| `teammate_only` | One or more teammates and no opponents |
+| `opponent_only` | One or more opponents and no teammates |
+| `both` | At least one player from each team |
+| `neither` | No other player |
+
+Proximity alone cannot establish an identity swap. A late estimate or a broadcast replay can also place the prediction near someone else.
+
 ### Was every fighter in the right place?
 
 If four of five fighters are located correctly, player coverage is 80% for that tick. A coach checking the spacing of all five players still lacks a complete view. Use `group_score` to count ticks where **every** eligible player is within 450 units of their own reference position.
