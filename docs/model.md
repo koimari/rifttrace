@@ -199,6 +199,31 @@ Choose the fighter mask from independent annotations. Keep missing predictions i
 
 `all_returned` counts ticks with a position for everyone, including estimates and incorrect positions. `all_correct` requires every player to pass the distance test. Divide that count by `ticks` to get group `coverage`. Check `by_size` for the same measures at each observed group size. If two champions are very close, both can pass the distance test even when their identities are reversed.
 
+### Did the whole route match?
+
+Two traces can reach the same destination by different paths. Use `route_score` to check whether each champion stayed within the radius at **every sampled step**. Here both endpoints match, but one route misses a turn.
+
+```python
+import numpy as np
+
+from rifttrace.metrics import route_score
+
+reference = np.array([
+    [[1000, 500], [1000, 1000], [1500, 1000]],
+    [[2000, 500], [2000, 1000], [2500, 1000]],
+])
+predicted = reference.copy()
+predicted[1, 1] = [2500, 500]
+report = route_score(predicted, reference, [True, True])
+print(report["by_step"][-1]["correct"])  # 2 correct endpoints
+print(report["all_correct"])             # 1 complete route
+print(report["coverage"])                # 0.5
+```
+
+Stack one champion and time window per row. The axes are **route, step, coordinate**. Align the video timestamps and sample spacing before comparing runs. Supply one eligibility flag per route based on the reference. Report any exclusions, such as windows without enough follow-up. Keep missing predictions as pairs of NaNs, including at the start of a route.
+
+`all_returned` counts routes with finite predictions at every step. `all_correct` counts those within the radius throughout. In `by_step`, each entry gives the number returned and correct at that step, plus `correct_through`, the number correct from the first step through that step. A later match cannot erase an earlier miss. This score measures agreement at the supplied times. It cannot verify movement between samples.
+
 ## Limits
 
 - A broadcast replay can preserve the minimap while showing earlier action. Check the scoreboard, clock and replay indicator before using a track for event timing. Retain these failures in the all-time denominator. The first and last three frames have insufficient temporal context.

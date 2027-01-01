@@ -109,6 +109,34 @@ def paired_score(baseline, candidate, reference, eligible, radius=450.0):
     )
 
 
+def route_score(predicted, reference, eligible, radius=450.0):
+    """Score aligned paths with shape [route, step, 2] and a [route] mask.
+
+    One route represents one champion over a fixed time window. A route
+    succeeds only if every step is returned within radius. The per-step
+    counts distinguish a correct endpoint from an unbroken correct path.
+    """
+    xy = np.asarray(predicted)
+    selected = _mask(eligible)
+    if xy.ndim != 3 or not xy.shape[1] or selected.shape != (xy.shape[0],):
+        raise ValueError("Expected nonempty paths and one eligibility flag per route")
+    mask = np.broadcast_to(selected[:, None], xy.shape[:2])
+    _, _, _, valid, hit = _outcomes(xy, reference, mask, radius)
+    through = np.logical_and.accumulate(hit, axis=1).sum(axis=0)
+    count = int(selected.sum())
+    complete = int(through[-1])
+    return dict(
+        eligible=count,
+        all_returned=int(valid.all(axis=1).sum()),
+        all_correct=complete,
+        coverage=complete / count,
+        by_step=[
+            dict(returned=int(n), correct=int(h), correct_through=int(c))
+            for n, h, c in zip(valid.sum(axis=0), hit.sum(axis=0), through)
+        ],
+    )
+
+
 def group_score(predicted, reference, eligible, radius=450.0):
     """Count ticks where every eligible champion is within radius of its own reference.
 

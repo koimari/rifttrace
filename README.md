@@ -89,6 +89,8 @@ With reference positions, [compare two runs](docs/model.md#did-gap-recovery-help
 
 If you know when a replay starts and ends, [mark that interval](docs/model.md#marking-known-replays) with `--exclude`. Its rows stay in the export with null coordinates and zero confidence. Recovery leaves the interval empty.
 
+To check movement between two points, [score the whole route](docs/model.md#did-the-whole-route-match). The report distinguishes paths that stayed on target from paths that recovered after a wrong turn or a missing position.
+
 ## Research
 
 RiftTrace currently reconstructs past movement. Predicting a player's next destination, route and arrival time is a separate research task. A valid forecast must use only information available at the prediction time.
