@@ -4,7 +4,7 @@
 
 RiftTrace reads the minimap in a spectator VOD and writes one row per champion every 100 or 500 milliseconds. Each position comes with a confidence estimate and a record of how it was obtained. Inference runs locally.
 
-[Quickstart](#quickstart) · [Reading a trace](#reading-a-trace) · [Accuracy](#accuracy) · [Model card](docs/model.md) · [Contributing](CONTRIBUTING.md)
+[Quickstart](#quickstart) · [Benchmarks](#benchmarks) · [VOD accuracy](#accuracy) · [Reading a trace](#reading-a-trace) · [Model card](docs/model.md) · [Contributing](CONTRIBUTING.md)
 
 ![Two example paths cross. Solid segments are detected positions and a dashed segment marks an estimate during an overlap.](docs/traces.svg)
 
@@ -83,6 +83,23 @@ An illustrative excerpt with gap recovery enabled follows. Coordinates use the i
 A **detected** position comes from a tracked icon. **Interpolated** positions use observations on both sides of a gap. **Held** positions reuse a nearby observation. **Missing** means no position was returned for that champion. **Unavailable** means the frame could not be used.
 
 `confidence` is a coarse estimate of how often similar positions land within 450 game units of the correct champion. The export also includes `score`, the underlying tracking or recovery score. If you have reference positions, [check confidence on your own footage](docs/model.md#checking-confidence-on-your-own-footage).
+
+## Benchmarks
+
+**Five engine revisions. One checkpoint.** We ran the same synthetic inputs through five public Git snapshots on CPU. The first two cards measure position accuracy, including misses. The other two check whether the engine scores overlapping players consistently and keeps detector inputs on the correct side of a cut.
+
+<p align="center">
+  <img src="benchmarks/crossings.svg" width="410" alt="Synthetic crossing accuracy rose from 93.42% to 94.31% with gap refinement.">
+  <img src="benchmarks/turns.svg" width="410" alt="Accuracy on hidden turns rose from 58.93% to 95.06% with gap refinement.">
+  <img src="benchmarks/crops.svg" width="410" alt="Agreement with separate crop scoring rose from 50% to 100% after the team identity fix.">
+  <img src="benchmarks/cuts.svg" width="410" alt="Correctly isolated detector clips rose from 50% to 100% after the short-cut fix.">
+</p>
+
+**43 more positions** landed within 450 units of the right player across four generated crossings. The middle three seconds of each clip accounted for the entire net gain. The initial build used gap recovery. Later builds also used experimental refinement. Both are opt-in.
+
+The horizontal labels are commit IDs. Each change is measured in percentage points (pp) from the first build, using unrounded counts. The crossing chart zooms in on 93–95%. The [real recordings below](#accuracy) have a separate evaluation.
+
+[Results by revision](benchmarks/README.md#results-by-revision) · [Reproduce on CPU](benchmarks/README.md#reproduce-the-results) · [Raw counts](benchmarks/results.json)
 
 ## Accuracy
 

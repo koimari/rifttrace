@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="302" viewBox="0 0 420 302" role="img" aria-labelledby="title desc">
+<title id="title">Turns during gaps</title>
+<desc id="desc">Hidden positions within 450 units. fb5e43d 58.93%, 047afab 95.06%, 03a288b 95.06%, c1e6282 95.06%, 791676c 95.06%.</desc>
+<defs><linearGradient id="fill" x1="0" x2="0" y1="0" y2="1">
+<stop stop-color="#67e4cb" stop-opacity=".18"/>
+<stop offset="1" stop-color="#67e4cb" stop-opacity=".01"/>
+</linearGradient></defs>
+<rect x="1" y="1" width="418" height="300" rx="15" fill="#0e1d28" stroke="#2a414f"/>
+<text x="22" y="34" fill="#f2f7fa" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" text-anchor="start">Turns during gaps</text>
+<text x="22" y="56" fill="#b0c2cf" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" text-anchor="start">Hidden positions within 450 units</text>
+<text x="20" y="102" fill="#f2f7fa" font-family="Arial, Helvetica, sans-serif" font-size="40" font-weight="700" text-anchor="start">95.06%</text>
+<text x="396" y="87" fill="#67e4cb" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" text-anchor="end">+36.13 pp</text>
+<text x="396" y="105" fill="#b0c2cf" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="400" text-anchor="end">since first build</text>
+<text x="43" y="145" fill="#b0c2cf" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="400" text-anchor="end">100%</text>
+<path d="M53 141 H392" stroke="#2b4251" stroke-dasharray="3 4"/>
+<text x="43" y="187" fill="#b0c2cf" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="400" text-anchor="end">50%</text>
+<path d="M53 183 H392" stroke="#2b4251" stroke-dasharray="3 4"/>
+<text x="43" y="229" fill="#b0c2cf" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="400" text-anchor="end">0%</text>
+<path d="M53 225 H392" stroke="#2b4251" stroke-dasharray="3 4"/>
+<polygon points="70.0,225 70.0,175.5 147.0,145.15 224.0,145.15 301.0,145.15 378.0,145.15 378.0,225" fill="url(#fill)"/>
+<polyline points="70.0,175.5 147.0,145.15 224.0,145.15 301.0,145.15 378.0,145.15" stroke="#67e4cb" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<circle cx="70.0" cy="175.5" r="4.5" fill="#0e1d28" stroke="#67e4cb" stroke-width="2"/>
+<text x="70.0" y="164.5" fill="#e1ebf0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" text-anchor="middle">58.93%</text>
+<text x="70.0" y="247" fill="#b0c2cf" font-family="Consolas, monospace" font-size="13" font-weight="400" text-anchor="middle">fb5e43d</text>
+<circle cx="147.0" cy="145.15" r="4.5" fill="#0e1d28" stroke="#67e4cb" stroke-width="2"/>
+<text x="147.0" y="134.15" fill="#e1ebf0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" text-anchor="middle">95.06%</text>
+<text x="147.0" y="247" fill="#b0c2cf" font-family="Consolas, monospace" font-size="13" font-weight="400" text-anchor="middle">047afab</text>
+<circle cx="224.0" cy="145.15" r="4.5" fill="#0e1d28" stroke="#67e4cb" stroke-width="2"/>
+<text x="224.0" y="134.15" fill="#e1ebf0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" text-anchor="middle">95.06%</text>
+<text x="224.0" y="247" fill="#b0c2cf" font-family="Consolas, monospace" font-size="13" font-weight="400" text-anchor="middle">03a288b</text>
+<circle cx="301.0" cy="145.15" r="4.5" fill="#0e1d28" stroke="#67e4cb" stroke-width="2"/>
+<text x="301.0" y="134.15" fill="#e1ebf0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" text-anchor="middle">95.06%</text>
+<text x="301.0" y="247" fill="#b0c2cf" font-family="Consolas, monospace" font-size="13" font-weight="400" text-anchor="middle">c1e6282</text>
+<circle cx="378.0" cy="145.15" r="4.5" fill="#67e4cb" stroke="#67e4cb" stroke-width="2"/>
+<text x="378.0" y="134.15" fill="#67e4cb" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" text-anchor="middle">95.06%</text>
+<text x="378.0" y="247" fill="#67e4cb" font-family="Consolas, monospace" font-size="13" font-weight="400" text-anchor="middle">791676c</text>
+<path d="M22 263 H398" stroke="#2b4251"/>
+<text x="22" y="286" fill="#b0c2cf" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" text-anchor="start">Latest build</text>
+<text x="397" y="286" fill="#f2f7fa" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" text-anchor="end">3,194 / 3,360</text>
+</svg>

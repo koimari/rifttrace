@@ -11,8 +11,9 @@ Start with README.md, docs/model.md and CONTRIBUTING.md. Use the smallest test t
 | Network and inference | rifttrace/model.py, backbone.py, engine.py |
 | Identity and estimates | rifttrace/tracking.py, recovery.py, refinement.py |
 | Scoring and reference CSV alignment | rifttrace/metrics.py, rifttrace/evaluate.py, tests/test_evaluate.py |
+| README benchmark cards and pinned engine comparisons | benchmarks/README.md, benchmarks/run.py, tests/test_benchmarks.py |
 
-- Run `python -m unittest discover -s tests -v` and `ruff check rifttrace tests`. Add a regression test for a corrected failure.
+- Run `python -m unittest discover -s tests -v` and `ruff check rifttrace tests benchmarks`. Add a regression test for a corrected failure.
 - Keep inference independent of reference labels, match IDs and network services. The asset downloader is an explicit separate command.
 - Keep missing rows in scoring. Preserve the coordinate convention, timestamps, source field and unknown positions. Compare on the same sample mask.
 - Test recovery modes on the same inputs. Refinement may update only interpolated coordinates. Include a cut and a competing icon in regression tests.

@@ -8,12 +8,14 @@ Use a Python 3.12 environment and install FFmpeg. From the repository root run
 
 ```sh
 python -m pip install -e . ruff==0.17.8
-ruff check rifttrace tests
+ruff check rifttrace tests benchmarks
 python -m unittest discover -s tests -v
 python -m rifttrace --help
 ```
 
 The tests run on CPU with the shipped checkpoint. They use generated tensors and temporary files. No downloads or match data are needed after installation.
+
+For changes to inference, [run the synthetic benchmarks](benchmarks/README.md#reproduce-the-results). The unit tests check that the README charts match the saved counts. They do not rerun historical engines.
 
 ## Changes to tracking
 

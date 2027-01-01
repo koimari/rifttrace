@@ -1,0 +1,277 @@
+{
+  "fb5e43dce5f0bea9e806ba02276f9fc85fb4e5dd": {
+    "checkpoint": "7da023b624770dab1f9b2243b29850fdfda5ef80ad52258ccda6d22390828abb",
+    "environment": {
+      "python": "3.12.16",
+      "numpy": "2.5.5",
+      "torch": "2.14.1+cu126",
+      "opencv": "5.1.0"
+    },
+    "crossings": [
+      {
+        "correct": 1115,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 275,
+        "middle_eligible": 300,
+        "return_loss_sum": 78.16756906213132
+      },
+      {
+        "correct": 1127,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 287,
+        "middle_eligible": 300,
+        "return_loss_sum": 50.58172966054404
+      },
+      {
+        "correct": 1105,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 265,
+        "middle_eligible": 300,
+        "return_loss_sum": 84.99314677736243
+      },
+      {
+        "correct": 1137,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 297,
+        "middle_eligible": 300,
+        "return_loss_sum": 36.078262293537364
+      }
+    ],
+    "turns": {
+      "correct": 1980,
+      "eligible": 3360
+    },
+    "crops": {
+      "correct": 160,
+      "eligible": 320
+    },
+    "cuts": {
+      "correct": 36,
+      "eligible": 72
+    }
+  },
+  "047afaba1beb9fb7219f9c7e90e5ddb47a15aae6": {
+    "checkpoint": "7da023b624770dab1f9b2243b29850fdfda5ef80ad52258ccda6d22390828abb",
+    "environment": {
+      "python": "3.12.16",
+      "numpy": "2.5.5",
+      "torch": "2.14.1+cu126",
+      "opencv": "5.1.0"
+    },
+    "crossings": [
+      {
+        "correct": 1133,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 293,
+        "middle_eligible": 300,
+        "return_loss_sum": 46.94474669923585
+      },
+      {
+        "correct": 1138,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 298,
+        "middle_eligible": 300,
+        "return_loss_sum": 30.291278508513678
+      },
+      {
+        "correct": 1121,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 281,
+        "middle_eligible": 300,
+        "return_loss_sum": 62.56334753180635
+      },
+      {
+        "correct": 1135,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 295,
+        "middle_eligible": 300,
+        "return_loss_sum": 41.96713974993645
+      }
+    ],
+    "turns": {
+      "correct": 3194,
+      "eligible": 3360
+    },
+    "crops": {
+      "correct": 160,
+      "eligible": 320
+    },
+    "cuts": {
+      "correct": 36,
+      "eligible": 72
+    }
+  },
+  "03a288bc50a2bc4d00527cdb7369c739db2554b9": {
+    "checkpoint": "7da023b624770dab1f9b2243b29850fdfda5ef80ad52258ccda6d22390828abb",
+    "environment": {
+      "python": "3.12.16",
+      "numpy": "2.5.5",
+      "torch": "2.14.1+cu126",
+      "opencv": "5.1.0"
+    },
+    "crossings": [
+      {
+        "correct": 1133,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 293,
+        "middle_eligible": 300,
+        "return_loss_sum": 46.94474669923585
+      },
+      {
+        "correct": 1138,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 298,
+        "middle_eligible": 300,
+        "return_loss_sum": 30.291278508513678
+      },
+      {
+        "correct": 1121,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 281,
+        "middle_eligible": 300,
+        "return_loss_sum": 62.56334753180635
+      },
+      {
+        "correct": 1135,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 295,
+        "middle_eligible": 300,
+        "return_loss_sum": 41.9951392449307
+      }
+    ],
+    "turns": {
+      "correct": 3194,
+      "eligible": 3360
+    },
+    "crops": {
+      "correct": 320,
+      "eligible": 320
+    },
+    "cuts": {
+      "correct": 36,
+      "eligible": 72
+    }
+  },
+  "c1e628276e2976747136adb0b37a8dec7b3ce792": {
+    "checkpoint": "7da023b624770dab1f9b2243b29850fdfda5ef80ad52258ccda6d22390828abb",
+    "environment": {
+      "python": "3.12.16",
+      "numpy": "2.5.5",
+      "torch": "2.14.1+cu126",
+      "opencv": "5.1.0"
+    },
+    "crossings": [
+      {
+        "correct": 1133,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 293,
+        "middle_eligible": 300,
+        "return_loss_sum": 46.94474669923585
+      },
+      {
+        "correct": 1138,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 298,
+        "middle_eligible": 300,
+        "return_loss_sum": 30.291278508513678
+      },
+      {
+        "correct": 1121,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 281,
+        "middle_eligible": 300,
+        "return_loss_sum": 62.56334753180635
+      },
+      {
+        "correct": 1135,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 295,
+        "middle_eligible": 300,
+        "return_loss_sum": 41.9951392449307
+      }
+    ],
+    "turns": {
+      "correct": 3194,
+      "eligible": 3360
+    },
+    "crops": {
+      "correct": 320,
+      "eligible": 320
+    },
+    "cuts": {
+      "correct": 72,
+      "eligible": 72
+    }
+  },
+  "791676c7d1a4d44e1670198c6c376280533978fa": {
+    "checkpoint": "7da023b624770dab1f9b2243b29850fdfda5ef80ad52258ccda6d22390828abb",
+    "environment": {
+      "python": "3.12.16",
+      "numpy": "2.5.5",
+      "torch": "2.14.1+cu126",
+      "opencv": "5.1.0"
+    },
+    "crossings": [
+      {
+        "correct": 1133,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 293,
+        "middle_eligible": 300,
+        "return_loss_sum": 46.94474669923585
+      },
+      {
+        "correct": 1138,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 298,
+        "middle_eligible": 300,
+        "return_loss_sum": 30.291278508513678
+      },
+      {
+        "correct": 1121,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 281,
+        "middle_eligible": 300,
+        "return_loss_sum": 62.56334753180635
+      },
+      {
+        "correct": 1135,
+        "eligible": 1200,
+        "returned": 1140,
+        "middle_correct": 295,
+        "middle_eligible": 300,
+        "return_loss_sum": 41.9951392449307
+      }
+    ],
+    "turns": {
+      "correct": 3194,
+      "eligible": 3360
+    },
+    "crops": {
+      "correct": 320,
+      "eligible": 320
+    },
+    "cuts": {
+      "correct": 72,
+      "eligible": 72
+    }
+  }
+}
