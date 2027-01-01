@@ -97,7 +97,17 @@ A missing position counts as a failure. A correct position must be within **450 
 
 The recovery rows use `--estimate-gaps`. Both games informed development, so these scores do not establish accuracy on new footage or for the experimental refinement. Gap recovery can assign a position to the wrong champion. It is **off by default**. [See counts, failure modes and evaluation protocol](docs/model.md#evaluation).
 
-With reference positions, [compare two runs](docs/model.md#did-gap-recovery-help) to count the positions each gained and lost. [Check how much the result varies](docs/model.md#does-the-gain-depend-on-one-fight) across minutes or games.
+### Test your own recording
+
+If you have independent positions for a few timestamps, put them in a CSV using the [example format](examples/reference.csv). Include all ten champions at each timestamp. You can mark the players in a fight with `in_fight`.
+
+```sh
+python -m rifttrace.evaluate paths.parquet reference.csv
+```
+
+The [report](docs/model.md#scoring-another-game) counts misses, scores annotated fights and compares mean confidence with observed accuracy. Add `--json` for a breakdown by position source and confidence band.
+
+To [compare two runs](docs/model.md#did-gap-recovery-help), count the positions each gained and lost. [Check how much the result varies](docs/model.md#does-the-gain-depend-on-one-fight) across minutes or games.
 
 If your model predicts a margin of error for each position, [test its uncertainty circles](docs/model.md#how-wide-should-the-uncertainty-circle-be) alongside accuracy at 450 units.
 

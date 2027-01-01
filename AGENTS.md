@@ -10,7 +10,7 @@ Start with README.md, docs/model.md and CONTRIBUTING.md. Use the smallest test t
 | Replay scans and review images | rifttrace/replays.py, review.py, tests/test_replays.py, tests/test_review.py |
 | Network and inference | rifttrace/model.py, backbone.py, engine.py |
 | Identity and estimates | rifttrace/tracking.py, recovery.py, refinement.py |
-| Scoring | rifttrace/metrics.py |
+| Scoring and reference CSV alignment | rifttrace/metrics.py, rifttrace/evaluate.py, tests/test_evaluate.py |
 
 - Run `python -m unittest discover -s tests -v` and `ruff check rifttrace tests`. Add a regression test for a corrected failure.
 - Keep inference independent of reference labels, match IDs and network services. The asset downloader is an explicit separate command.

@@ -223,7 +223,30 @@ A hit requires a prediction within 450 units of the right champion. Coverage div
 
 ### Scoring another game
 
-Freeze the recording, roster, game window and clock alignment before evaluation. Save the predictions before opening reference positions. Align the time axes and champion order. Use [metrics.score](../rifttrace/metrics.py) with two arrays shaped `[ticks, champions, 2]` and a Boolean eligibility mask. Fill missing predictions with NaN. Run it once with every living champion and once with the live-frame subset. Report both denominators and avoid tuning on the final test game.
+Freeze the recording, roster, game window and clock alignment before evaluation. Save the predictions before opening reference positions. Use a separate game for tuning.
+
+```sh
+python -m rifttrace.evaluate paths.parquet reference.csv
+python -m rifttrace.evaluate paths.parquet reference.csv --json
+```
+
+Use the header in [examples/reference.csv](../examples/reference.csv). Its coordinates illustrate the format. Replace them with independent annotations from your recording. You can score selected timestamps. Each one requires ten rows, in any order.
+
+| Column | Meaning |
+| --- | --- |
+| `video_ms` | Integer milliseconds from the start of the recording. Convert the game clock to video time first. |
+| `team`, `champion` | Match the roster exactly, including capitalization. |
+| `alive` | Use 1 for a living player or 0 for a dead player. Only living players are scored. |
+| `x`, `z` | Independent map coordinates in game units. For a dead player you may leave both blank. |
+| `in_fight` | Optional. Use 1 for a living fighter and 0 otherwise. Omit this column if you have no fight annotations. |
+
+The export must be complete and can be in any row order. Inside its time range, every annotated timestamp must match an exported timestamp exactly. A reference between samples raises an error. Annotations before the first or after the last exported timestamp count as misses. The report also counts missing positions and unavailable frames as failures. It scores only the timestamps you supply, so a handful of annotations cannot establish whole-game accuracy.
+
+**All living** is the primary score. **Annotated fights** uses your `in_fight` flags. **Clusters** uses [connected groups](#finding-crowded-moments) of at least three living champions per side within a chain of 2,000-unit links. This differs from the historical crowd definition in the table above. A fully correct tick requires every selected player at that timestamp to be correct. Empty subsets are omitted in text and appear as `null` in JSON.
+
+The JSON report includes counts by source, the fraction of returns near the wrong player (`swap_rate`), and [confidence statistics](#checking-confidence-on-your-own-footage) on returned positions only. A nearby player can indicate an identity error or an inaccurate coordinate. The check includes all living neighbors, even when scoring only fighters.
+
+For custom subsets, use [metrics.score](../rifttrace/metrics.py) with two aligned arrays shaped `[ticks, champions, 2]` and a Boolean eligibility mask. Fill missing predictions with NaN. Run it once with every living champion and once with the live-frame subset. Report both denominators.
 
 Use `True` or `False` for every entry in the eligibility and living-player masks. Numeric zeros and ones also work. Resolve unknown mask values before scoring. For example, a missing prediction for a living champion still needs `eligible=True` and NaN coordinates. Fixed-distance comparisons require a single finite, nonnegative radius.
 

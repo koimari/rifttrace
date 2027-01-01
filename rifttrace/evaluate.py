@@ -1,0 +1,151 @@
+"""Score an export against independently annotated video timestamps."""
+
+import argparse
+import csv
+import json
+from pathlib import Path
+
+import numpy as np
+import pyarrow.parquet as pq
+
+from .metrics import calibration, cluster_mask, group_score, score
+from .summary import summarize
+
+
+def _references(path, roster):
+    """Read one complete roster for each annotated time, in any row order."""
+    required = {"video_ms", "team", "champion", "alive", "x", "z"}
+    samples = {}
+    with Path(path).open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.reader(stream, strict=True)
+        header = next(reader, [])
+        if len(header) != len(set(header)) or set(header) - {"in_fight"} != required:
+            raise ValueError("Expected video_ms,team,champion,alive,x,z and optional in_fight")
+
+        for row in reader:
+            try:
+                if len(row) != len(header):
+                    raise ValueError("Wrong number of columns")
+                values = dict(zip(header, row))
+                stamp = int(values["video_ms"])
+                if not 0 <= stamp <= np.iinfo(np.int64).max:
+                    raise ValueError("Expected nonnegative video milliseconds")
+                key = (values["team"], values["champion"])
+                if key not in roster:
+                    raise ValueError("Team and champion must match the export")
+                players = samples.setdefault(stamp, {})
+                if key in players:
+                    raise ValueError("Duplicate champion at the same time")
+                alive, fight = values["alive"], values.get("in_fight", "0")
+                if alive not in ("0", "1") or fight not in ("0", "1"):
+                    raise ValueError("Use 0 or 1 for alive and in_fight")
+                if alive == "0" and fight == "1":
+                    raise ValueError("Only living champions can be marked in_fight")
+                x, z = values["x"], values["z"]
+                if alive == "0" and x == z == "":
+                    point = (np.nan, np.nan)
+                else:
+                    point = (float(x), float(z))
+                    if not np.isfinite(point).all():
+                        raise ValueError("Expected finite reference coordinates")
+                players[key] = (*point, alive == "1", fight == "1")
+            except ValueError as exc:
+                raise ValueError(f"Reference line {reader.line_num} — {exc}") from exc
+
+    if not samples or any(len(group) != len(roster) for group in samples.values()):
+        raise ValueError("Include all ten champions at every reference time")
+    times = np.array(sorted(samples), dtype=np.int64)
+    rows = np.array([[samples[t][key] for key in roster] for t in times])
+    return times, rows[:, :, :2], rows[:, :, 2].astype(bool), rows[:, :, 3].astype(bool)
+
+
+def evaluate(table, reference):
+    """Align an export and a reference CSV by absolute video time, team and champion."""
+    summary = summarize(table)
+    roster = [(p["team"], p["champion"]) for p in summary["players"]]
+    teams = [team for team, _ in roster]
+    times, target, alive, fight = _references(reference, roster)
+    if not alive.any():
+        raise ValueError("No living reference positions")
+
+    rows = table.sort_by(
+        [("video_ms", "ascending"), ("team", "ascending"), ("champion", "ascending")]
+    )
+    grid = rows["video_ms"].to_numpy()[::10]
+    inside = (times >= grid[0]) & (times <= grid[-1])
+    index = np.searchsorted(grid, times[inside])
+    if not np.array_equal(grid[index], times[inside]):
+        raise ValueError("Reference time inside the export is off the sample grid. Check alignment.")
+
+    def align(column, fill, dtype):
+        out = np.full(alive.shape, fill, dtype=dtype)
+        out[inside] = rows[column].to_numpy().reshape(-1, 10)[index]
+        return out
+
+    xy = np.stack([align(name, np.nan, float) for name in ("x", "z")], axis=-1)
+    confidence = align("confidence", 0, rows["confidence"].to_numpy().dtype)
+    source = align("source", "outside", object)
+    hits = np.linalg.norm(xy - target, axis=-1) <= 450
+
+    def report(mask):
+        if not mask.any():
+            return None
+        result = score(xy, target, mask, alive=alive, teams=teams)
+        result["groups"] = group_score(xy, target, mask)
+        c = calibration(xy, target, mask, confidence)
+        result["confidence"] = dict(
+            accuracy=c["returned_accuracy"], mean=c["mean_confidence"],
+            brier=c["brier"], ece=c["ece"], bins=c["bins"],
+        )
+        result["by_source"] = {}
+        for label in ("detected", "interpolated", "held", "missing", "unavailable", "outside"):
+            selected = mask & (source == label)
+            result["by_source"][label] = dict(
+                count=int(selected.sum()), correct=int((hits & selected).sum())
+            )
+        return result
+
+    return dict(
+        reference_ticks=len(times),
+        all=report(alive),
+        clusters=report(cluster_mask(target, alive, teams)),
+        fight=report(fight),
+    )
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("export", type=Path, help="A complete RiftTrace Parquet export")
+    parser.add_argument("reference", type=Path, help="CSV with all ten players per reference time")
+    parser.add_argument("--json", action="store_true", help="Include source counts and calibration")
+    args = parser.parse_args(argv)
+    try:
+        with pq.ParquetFile(args.export) as file:
+            result = evaluate(file.read(), args.reference)
+    except (ValueError, OSError, csv.Error) as exc:
+        parser.error(str(exc))
+    if args.json:
+        print(json.dumps(result, indent=2, allow_nan=False))
+        return
+
+    print("Correct within 450 units, including missed positions")
+    for key, title in (("all", "All living"), ("clusters", "Clusters"), ("fight", "Annotated fights")):
+        row = result[key]
+        if row is None:
+            continue
+        g = row["groups"]
+        print(
+            f"{title:<18} {row['correct']}/{row['eligible']} ({row['coverage']:.1%})"
+            f"   Missing {row['eligible'] - row['returned']}"
+            f"   Fully correct ticks {g['all_correct']}/{g['ticks']}"
+        )
+    c = result["all"]["confidence"]
+    if c["mean"] is not None:
+        print(
+            f"Returned positions only   Mean confidence {c['mean']:.1%}"
+            f"   Observed accuracy {c['accuracy']:.1%}"
+        )
+
+
+if __name__ == "__main__":
+    main()
