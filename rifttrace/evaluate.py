@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pyarrow.parquet as pq
 
-from .metrics import calibration, cluster_mask, group_score, score
+from .metrics import calibration, cluster_mask, group_score, paired_score, score
 from .summary import summarize
 
 
@@ -59,15 +59,13 @@ def _references(path, roster):
     return times, rows[:, :, :2], rows[:, :, 2].astype(bool), rows[:, :, 3].astype(bool)
 
 
-def evaluate(table, reference):
-    """Align an export and a reference CSV by absolute video time, team and champion."""
+def _roster(table):
     summary = summarize(table)
-    roster = [(p["team"], p["champion"]) for p in summary["players"]]
-    teams = [team for team, _ in roster]
-    times, target, alive, fight = _references(reference, roster)
-    if not alive.any():
-        raise ValueError("No living reference positions")
+    return [(p["team"], p["champion"]) for p in summary["players"]]
 
+
+def _align(table, times):
+    """Keep the entire reference grid, including times outside this export."""
     rows = table.sort_by(
         [("video_ms", "ascending"), ("team", "ascending"), ("champion", "ascending")]
     )
@@ -78,13 +76,28 @@ def evaluate(table, reference):
         raise ValueError("Reference time inside the export is off the sample grid. Check alignment.")
 
     def align(column, fill, dtype):
-        out = np.full(alive.shape, fill, dtype=dtype)
+        out = np.full((len(times), 10), fill, dtype=dtype)
         out[inside] = rows[column].to_numpy().reshape(-1, 10)[index]
         return out
 
     xy = np.stack([align(name, np.nan, float) for name in ("x", "z")], axis=-1)
     confidence = align("confidence", 0, rows["confidence"].to_numpy().dtype)
     source = align("source", "outside", object)
+    return xy, confidence, source
+
+
+def evaluate(table, reference, *, baseline=None):
+    """Align one or two exports to the same video times, teams and champions."""
+    roster = _roster(table)
+    teams = [team for team, _ in roster]
+    times, target, alive, fight = _references(reference, roster)
+    if not alive.any():
+        raise ValueError("No living reference positions")
+    xy, confidence, source = _align(table, times)
+    if baseline is not None:
+        if _roster(baseline) != roster:
+            raise ValueError("Baseline and candidate must have the same roster")
+        before, _, _ = _align(baseline, times)
     hits = np.linalg.norm(xy - target, axis=-1) <= 450
 
     def report(mask):
@@ -92,6 +105,8 @@ def evaluate(table, reference):
             return None
         result = score(xy, target, mask, alive=alive, teams=teams)
         result["groups"] = group_score(xy, target, mask)
+        if baseline is not None:
+            result["paired"] = paired_score(before, xy, target, mask)
         c = calibration(xy, target, mask, confidence)
         result["confidence"] = dict(
             accuracy=c["returned_accuracy"], mean=c["mean_confidence"],
@@ -117,11 +132,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export", type=Path, help="A complete RiftTrace Parquet export")
     parser.add_argument("reference", type=Path, help="CSV with all ten players per reference time")
+    parser.add_argument("--baseline", type=Path, help="Compare against an earlier Parquet export")
     parser.add_argument("--json", action="store_true", help="Include source counts and calibration")
     args = parser.parse_args(argv)
     try:
+        baseline = None
+        if args.baseline is not None:
+            with pq.ParquetFile(args.baseline) as file:
+                baseline = file.read()
         with pq.ParquetFile(args.export) as file:
-            result = evaluate(file.read(), args.reference)
+            result = evaluate(file.read(), args.reference, baseline=baseline)
     except (ValueError, OSError, csv.Error) as exc:
         parser.error(str(exc))
     if args.json:
@@ -139,6 +159,13 @@ def main(argv=None):
             f"   Missing {row['eligible'] - row['returned']}"
             f"   Fully correct ticks {g['all_correct']}/{g['ticks']}"
         )
+        if "paired" in row:
+            pair = row["paired"]
+            print(
+                f"  Baseline {pair['baseline_correct']}/{pair['eligible']}"
+                f"   Gained {pair['gained']}   Lost {pair['lost']}"
+                f"   Change {100 * pair['coverage_change']:+.2f} percentage points"
+            )
     c = result["all"]["confidence"]
     if c["mean"] is not None:
         print(

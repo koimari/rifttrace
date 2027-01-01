@@ -107,7 +107,13 @@ python -m rifttrace.evaluate paths.parquet reference.csv
 
 The [report](docs/model.md#scoring-another-game) counts misses, scores annotated fights and compares mean confidence with observed accuracy. Add `--json` for a breakdown by position source and confidence band.
 
-To [compare two runs](docs/model.md#did-gap-recovery-help), count the positions each gained and lost. [Check how much the result varies](docs/model.md#does-the-gain-depend-on-one-fight) across minutes or games.
+Did gap recovery help? [Compare two runs](docs/model.md#did-gap-recovery-help) on the same players and timestamps. The report shows how many positions the new run gained and lost, including during fights.
+
+```sh
+python -m rifttrace.evaluate refined.parquet reference.csv --baseline paths.parquet
+```
+
+[Check how much the result varies](docs/model.md#does-the-gain-depend-on-one-fight) across minutes or games.
 
 If your model predicts a margin of error for each position, [test its uncertainty circles](docs/model.md#how-wide-should-the-uncertainty-circle-be) alongside accuracy at 450 units.
 

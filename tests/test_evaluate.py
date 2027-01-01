@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 from rifttrace.__main__ import export, roster
@@ -123,6 +124,63 @@ class EvaluationTests(unittest.TestCase):
     def test_no_live_references(self):
         with self.assertRaisesRegex(ValueError, "living"):
             self.run_rows([",".join(row.split(",")[:3] + ["0", "", "", "0"]) for row in self.rows])
+
+    def test_paired_changes_and_reversed_input_order(self):
+        plain = self.run_rows(self.rows[::-1])
+        self.assertNotIn("paired", plain["all"])
+        baseline = pq.read_table(self.path)
+        # Fix the misplaced fighter in the baseline but lose a different player.
+        x = baseline["x"].to_pylist()
+        x[1], x[6] = 1000, 100
+        baseline = baseline.set_column(baseline.column_names.index("x"), "x", pa.array(x))
+        result = evaluate(self.table, self.csv, baseline=baseline)
+        pair = result["all"]["paired"]
+        self.assertEqual((pair["baseline_correct"], pair["candidate_correct"]), (8, 8))
+        self.assertEqual((pair["gained"], pair["lost"]), (1, 1))
+        self.assertEqual(pair["transitions"]["missing"]["missing"], 1)
+        self.assertEqual(pair["coverage_change"], 0)
+        fight = result["fight"]["paired"]
+        self.assertEqual((fight["gained"], fight["lost"]), (0, 1))
+        self.assertEqual(fight["coverage_change"], -1 / 3)
+        self.assertEqual(result["clusters"]["paired"], pair)
+
+    def test_paired_windows_keep_outside_and_unavailable_rows(self):
+        self.run_rows([row.replace("1000,", f"{t},", 1)
+                       for t in (1000, 1100, 1200) for row in self.rows])
+        rows = pq.read_table(self.path)
+        result = evaluate(rows.slice(10), self.csv, baseline=rows.slice(0, 20))
+        pair = result["all"]["paired"]
+        self.assertEqual(pair["eligible"], 30)
+        self.assertEqual((pair["gained"], pair["lost"]), (10, 8))
+        self.assertEqual(pair["transitions"]["missing"]["missing"], 11)
+        self.assertEqual(pair["transitions"]["misplaced"]["missing"], 1)
+
+    def test_paired_baseline_validation(self):
+        self.run_rows(self.rows)
+        table = self.table
+        other = pa.array(["New" if s == "Ornn" else s for s in table["champion"].to_pylist()])
+        with self.assertRaisesRegex(ValueError, "roster"):
+            evaluate(table, self.csv, baseline=table.set_column(
+                table.column_names.index("champion"), "champion", other
+            ))
+        with self.assertRaises(ValueError):
+            evaluate(table, self.csv, baseline=table.slice(1))
+        stamps = pa.array(table["video_ms"].to_numpy() - 50)
+        with self.assertRaisesRegex(ValueError, "grid"):
+            evaluate(table, self.csv, baseline=table.set_column(
+                table.column_names.index("video_ms"), "video_ms", stamps
+            ))
+
+    def test_paired_command(self):
+        self.run_rows(self.rows)
+        args = [str(self.path), str(self.csv), "--baseline", str(self.path)]
+        with contextlib.redirect_stdout(io.StringIO()) as s:
+            main([*args, "--json"])
+        self.assertEqual(json.loads(s.getvalue())["fight"]["paired"]["baseline_correct"], 1)
+        with contextlib.redirect_stdout(io.StringIO()) as s:
+            main(args)
+        self.assertIn("Baseline 8/10", s.getvalue())
+        self.assertIn("Gained 0   Lost 0", s.getvalue())
 
     def test_command(self):
         expected = self.run_rows(self.rows)

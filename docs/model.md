@@ -288,7 +288,17 @@ Proximity alone cannot establish an identity swap. A late estimate or a broadcas
 
 ### Did gap recovery help?
 
-Compare two exports against the same reference. Align the timestamps and champion order first. Keep missing rows as pairs of NaNs. Choose the eligible players independently of either export.
+Compare two exports from the same recording against one reference. Put the new run first.
+
+```sh
+python -m rifttrace.evaluate refined.parquet reference.csv --baseline paths.parquet --json
+```
+
+The two exports must have the same roster. Each aligns independently to the reference by video time. If one export starts later or ends earlier, it gets a miss for every living player outside its window. Use matching windows to isolate a change in tracking.
+
+Read `paired` under `all`, `clusters` or `fight`. A gain is a position only the new run got right. A loss is one only the baseline got right. The transition table uses baseline outcomes as rows and new outcomes as columns. For example, `missing.misplaced` counts gaps filled with a wrong position. The CLI prints the change in percentage points. JSON gives `coverage_change` as a fraction. Confidence and source summaries describe the new run.
+
+For a custom comparison in Python, align the timestamps and champion order first. Keep missing rows as pairs of NaNs. Choose the eligible players independently of either export.
 
 ```python
 import numpy as np
