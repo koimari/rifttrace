@@ -19,6 +19,16 @@ RiftTrace is an offline tracker for standard 5v5 League of Legends spectator foo
 
 The output uses a 0–14,870 coordinate range. X increases eastward. Z increases northward. Timestamps are milliseconds from the beginning of the video, including any offset selected with `--start`. Sampling at 2 Hz keeps every fifth row per player after 10 Hz tracking.
 
+### Experimental path refinement
+
+`--refine-gaps` includes the recovery step above. The [refinement pass](../rifttrace/refinement.py) runs at 10 Hz before output sampling. It takes three steps.
+
+1. Estimate the direction of travel from up to six consecutive reliable detections on each side of a straight interpolation. Use these directions to bend the estimated path.
+2. Look for weak peaks supported by five consecutive frames on the same champion channel. Exclude points within 240 units of a direct observation. Spread a correction within the gap for at most 1.5 seconds.
+3. Search for a route between the two detections. Dynamic programming can skip candidates and penalizes sudden jumps. Blend at most 60% of the displacement toward a supported route, with a 300-unit cap on this final step. With insufficient evidence the earlier estimate stands.
+
+The search stops at rejected frames. It changes only interpolated coordinates. Direct observations, holds, unknown positions, scores and confidence bands stay intact. The bands describe the original recovery evidence and have not been recalibrated for this mode. A confident icon match does not verify that the broadcast is live.
+
 ## Confidence
 
 The confidence field estimates the chance of being within 450 units of the correct champion. It uses coarse bands by source and score, informed by the two development games. It has no independent calibration study yet. Scores for interpolation decay with gap duration. Holds decay with distance in time. Zero confidence accompanies absent coordinates.
@@ -35,7 +45,7 @@ Do not infer that a champion is visible, alive or moving solely from an estimate
 
 ## Evaluation
 
-The standalone CLI processed two spectator recordings using the synthetic checkpoint, the roster, local portraits and automatic crop detection. A game window was supplied in video seconds. Scoring used previously established clock offsets and one-second reference ticks after export. The two games were used repeatedly during development, including for selecting recovery settings. They are regression checks. A new league, overlay or recording needs independent evaluation.
+The standalone CLI processed two spectator recordings using the synthetic checkpoint, the roster, local portraits and automatic crop detection. The recovery results below use `--estimate-gaps`. A game window was supplied in video seconds. Scoring used previously established clock offsets and one-second reference ticks after export. The two games were used repeatedly during development, including for selecting recovery settings. They are regression checks. A new league, overlay or recording needs independent evaluation.
 
 | Measure | Game A | Game B |
 | --- | ---: | ---: |
@@ -64,7 +74,7 @@ Freeze the recording, roster, game window and clock alignment before evaluation.
 
 ## Limits
 
-- The gate can miss replays with an unchanged overlay. Review the crop for custom HUDs. The first and last three frames have insufficient temporal context.
+- A broadcast replay can preserve the minimap while showing earlier action. Check the scoreboard, clock and replay indicator before using a track for event timing. Retain these failures in the all-time denominator. The first and last three frames have insufficient temporal context.
 - Player POV and fog of war hide opponents. Leave gap recovery off for these recordings. Even detected positions can be false positives.
 - CPU inference can be slow. The engine buffers candidates for the selected window and uses RAM proportional to its length. Split multi-game recordings before use.
 - The tracker uses future evidence, including full-recording background estimation. Never use offline tracks as causal inputs to a live forecast without rebuilding them from the video prefix.

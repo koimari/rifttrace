@@ -17,6 +17,7 @@ from .engine import _chunk_tensors_to_cands, extract_candidates
 from .fast_decode import probe_video
 from .model import load_checkpoint_v4
 from .recovery import confidence, recover
+from .refinement import refine_gaps
 from .tracking import resolve_exclusive_ownership, viterbi_track_scaled
 
 
@@ -91,10 +92,16 @@ def main():
     parser.add_argument("--start", type=float, default=0)
     parser.add_argument("--end", type=float)
     parser.add_argument("--hz", type=int, choices=(2, 10), default=10)
-    parser.add_argument(
+    recovery = parser.add_mutually_exclusive_group()
+    recovery.add_argument(
         "--estimate-gaps",
         action="store_true",
         help="Observer footage only. Allows offline interpolation.",
+    )
+    recovery.add_argument(
+        "--refine-gaps",
+        action="store_true",
+        help="Experimental observer recovery with visual path refinement. Includes gap estimation.",
     )
     parser.add_argument(
         "--device", choices=("cpu", "cuda"), default="cuda" if torch.cuda.is_available() else "cpu"
@@ -135,8 +142,10 @@ def main():
     kind = np.isfinite(xy[..., 0]).astype(np.uint8)
     if n < int((end - args.start) * 10) - 2:
         raise RuntimeError("Decoder stopped before the requested end of the recording")
-    if args.estimate_gaps:
+    if args.estimate_gaps or args.refine_gaps:
         xy, kind, score = recover(xy, score, np.asarray(fis))
+        if args.refine_gaps:
+            xy = refine_gaps(xy, kind, score, peaks, fis)
     export(args.out, players, args.start, n, fis, xy, kind, score, 10 // args.hz)
     print(
         json.dumps(

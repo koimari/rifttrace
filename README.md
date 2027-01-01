@@ -33,6 +33,17 @@ The first command downloads the map and portraits from Riot. The second reads th
 | Sample twice per second | `--hz 2` |
 | Specify a minimap manually | Replace `--map assets/map11.png` with `--roi X Y WIDTH HEIGHT` in pixels |
 | Estimate gaps between observations | Add `--estimate-gaps` for spectator recordings |
+| Follow turns when icons overlap | Use `--refine-gaps` instead of `--estimate-gaps` (experimental) |
+
+### Choosing a recovery mode
+
+By default, RiftTrace leaves gaps in the track. Use `--estimate-gaps` to interpolate between observations or briefly hold a nearby position. If a player turns while their icon is obscured, a straight line can cut across the turn. Try `--refine-gaps` to check nearby visual evidence and adjust that path.
+
+```sh
+rifttrace game.mp4 examples/roster.json --icons assets --map assets/map11.png --refine-gaps --out refined.parquet
+```
+
+Both recovery modes use later frames. Use them only on spectator recordings. Refined positions keep the `interpolated` label and the original confidence band. A smoother path can still follow the wrong player.
 
 ## Reading a trace
 
@@ -69,7 +80,9 @@ A missing position counts as a failure. A correct position must be within **450 
 | With recovery in crowds | 78.1% | 74.7% |
 | With recovery across all reference ticks, including cuts | 89.6% | 87.2% |
 
-Gap recovery increases the chance of assigning a position to the wrong champion. It is **off by default**. Both games informed development, so these scores do not establish accuracy on new footage. [See counts, failure modes and evaluation protocol](docs/model.md#evaluation).
+The recovery rows use `--estimate-gaps`. Both games informed development, so these scores do not establish accuracy on new footage or for the experimental refinement. Gap recovery can assign a position to the wrong champion. It is **off by default**. [See counts, failure modes and evaluation protocol](docs/model.md#evaluation).
+
+**Check for broadcast replays before using a trace.** A replay can show a perfectly readable minimap from an earlier moment. The tracker can return a high-confidence position at the wrong game time. Compare the broadcast clock with the video timestamp when reviewing a play.
 
 ## Research
 
