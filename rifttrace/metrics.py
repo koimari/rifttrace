@@ -385,7 +385,37 @@ def _binary_log_loss(p, observed):
     return float(_log_losses(p, observed).mean()) if len(p) else None
 
 
-def departure_score(probability, reference, eligible, *, fallback=0.5, by_class=False):
+def _departure_ranking(p, event):
+    """Rank returned calls by decreasing probability, processing ties together."""
+    moves = int(event.sum())
+    stays = len(event) - moves
+    result = dict(
+        departures=moves, stays=stays, prevalence=moves / len(event) if len(event) else None,
+        average_precision=None, roc_auc=None,
+    )
+    if not moves or not stays:
+        return result
+
+    order = np.argsort(-p)
+    scores = p[order]
+    # Evaluate precision only after including every call with the same score.
+    ends = np.flatnonzero(np.r_[scores[1:] != scores[:-1], True])
+    positives = np.cumsum(event[order])[ends]
+    negatives = ends + 1 - positives
+    group_moves = np.diff(positives, prepend=0)
+    precision = positives / (ends + 1)
+    result["average_precision"] = float(np.sum(group_moves * precision) / moves)
+
+    # For each departure, count stays ranked below it plus half of those tied.
+    group_stays = np.diff(negatives, prepend=0)
+    credit = stays - negatives + 0.5 * group_stays
+    result["roc_auc"] = float(np.sum(group_moves * credit) / (moves * stays))
+    return result
+
+
+def departure_score(
+    probability, reference, eligible, *, fallback=0.5, by_class=False, ranking=False
+):
     """Score one departure probability per route over the supplied horizon.
 
     Reference paths have shape [route, step, 2] and include the start.
@@ -397,6 +427,11 @@ def departure_score(probability, reference, eligible, *, fallback=0.5, by_class=
     Set by_class=True for counts, recall and losses on actual departures
     and stays separately. Balanced accuracy averages their recalls and
     is undefined (None) when either reference class is absent.
+
+    Set ranking=True to measure how well returned probabilities separate
+    departures from stays across thresholds. Average precision and ROC AUC
+    require both classes among returned calls. Missing calls never enter
+    the ranking, even when a fallback is supplied for log loss.
     """
     target = np.asarray(reference, float)
     p = np.asarray(probability)
@@ -451,6 +486,8 @@ def departure_score(probability, reference, eligible, *, fallback=0.5, by_class=
             (groups["departure"]["recall"] + groups["stay"]["recall"]) / 2
             if 0 < events < len(p) else None
         )
+    if ranking:
+        report["ranking"] = _departure_ranking(p[returned], event[returned])
     return report
 
 

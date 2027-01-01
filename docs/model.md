@@ -617,6 +617,24 @@ With `by_class=True`, the `departure` and `stay` entries group routes by what ac
 
 This measures the probability of movement. Use [route accuracy](#did-the-whole-route-match) to check where the player went.
 
+### Does the model rank likely departures higher?
+
+Imagine two players with departure probabilities of 0.4 and 0.1. Only the first one leaves. The model ranked them correctly, but neither probability reached the 0.5 decision threshold. Add `ranking=True` to check whether the scores distinguish movers from players who stay nearby.
+
+```python
+report = departure_score(probability, reference, [True, True, True], ranking=True)
+ranked = report["ranking"]
+print(report["returned"], report["eligible"])  # 2 of 3 forecasts returned
+print(ranked["prevalence"])                     # 0.5 on those two calls
+print(ranked["average_precision"])              # 1.0
+print(ranked["roc_auc"])                        # 1.0
+```
+
+- **Average precision** weights precision at each distinct score by the increase in recall. Compare it with the departure rate among returned calls (`prevalence`). A constant forecast scores exactly that rate.
+- **ROC AUC** measures how often a departure receives a higher score than a stay. Ties earn half credit. A constant forecast scores 0.5.
+
+Both metrics use only returned probabilities. Missing forecasts still reduce accuracy, and the log loss fallback never enters the ranking. If the returned set lacks either departures or stays, both metrics are `None`. Check `departures` and `stays` in the ranking report before comparing small groups such as fighters. Compare models on the same returned routes and report any difference in coverage separately.
+
 ### When did the player move?
 
 Use `movement_score` to compare the timing of two events. **Departure** is the first sample at least 450 units from the path's own starting point. **Arrival** is the first visit to a different cell that lasts for two consecutive samples. The map has ten rows and ten columns of 1,487 units each. Arrival time is the first of those two samples.

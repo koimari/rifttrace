@@ -11,6 +11,40 @@ def path(*xs):
 
 
 class DepartureTests(unittest.TestCase):
+    def test_ranking_groups_ties_and_leaves_misses_in_the_full_score(self):
+        routes = [path(0, 450, 0), path(0, 0, 0)] * 3
+        p = [0.9, 0.6, 0.6, 0.2, np.nan, 1.0]
+        mask = [1, 1, 1, 1, 1, 0]
+        report = departure_score(p, routes, mask, ranking=True, by_class=True)
+        ranked = report.pop("ranking")
+        self.assertEqual(report, departure_score(p, routes, mask, by_class=True))
+        self.assertEqual((report["eligible"], report["returned"], report["events"]), (5, 4, 3))
+        self.assertEqual((ranked["departures"], ranked["stays"]), (2, 2))
+        self.assertEqual(ranked["prevalence"], 0.5)
+        # Of four positive-negative pairs, three are in order and one ties.
+        self.assertEqual(ranked["roc_auc"], 3.5 / 4)
+        self.assertAlmostEqual(ranked["average_precision"], (1 + 2 / 3) / 2)
+        routes[1], routes[2] = routes[2], routes[1]
+        other = departure_score(p, routes, mask, fallback=0.99, ranking=True)
+        self.assertEqual(other["ranking"], ranked)
+
+    def test_constant_departure_scores_have_no_ranking_advantage(self):
+        routes = [path(0, 450), path(0, 300), path(0, 0)]
+        report = departure_score([0.1] * 3, routes, [1] * 3, ranking=True)
+        self.assertEqual(report["ranking"]["roc_auc"], 0.5)
+        self.assertAlmostEqual(report["ranking"]["average_precision"], 1 / 3)
+        self.assertEqual(report["correct_departures"], 0)
+
+    def test_ranking_requires_both_classes_among_returns(self):
+        routes = [path(0, 450), path(0, 300)]
+        for p, rate in (([np.nan, np.nan], None), ([0.8, np.nan], 1), ([np.nan, 0.2], 0)):
+            with self.subTest(p=p):
+                report = departure_score(p, routes, [1, 1], ranking=True)
+                json.dumps(report, allow_nan=False)
+                self.assertEqual(report["ranking"]["prevalence"], rate)
+                self.assertIsNone(report["ranking"]["average_precision"])
+                self.assertIsNone(report["ranking"]["roc_auc"])
+
     def test_always_predicting_departure_can_hide_missed_stays(self):
         routes = [path(0, 450, 0)] * 9 + [path(0, 449, 0)]
         p, mask = [0.9] * 10, [True] * 10

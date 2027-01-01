@@ -131,6 +131,8 @@ The [report](docs/model.md#scoring-another-game) counts misses and scores annota
 
 Before testing a forecast, [check how many paths you can score](docs/model.md#can-i-score-a-full-path). Two annotations five seconds apart let you check the destination. To check the route, you also need the four seconds in between.
 
+For movement forecasts, [check whether players who leave get higher scores](docs/model.md#does-the-model-rank-likely-departures-higher). This is useful in teamfights, where a model can miss a departure even when it ranks that player first.
+
 Did gap recovery help? [Compare two runs](docs/model.md#did-gap-recovery-help) on the same players and timestamps. The report shows positions gained and lost, including during fights. It also compares log loss where both runs returned a position. Lower is better, with a steep penalty for confident mistakes.
 
 ```sh
