@@ -209,6 +209,62 @@ class EvaluationTests(unittest.TestCase):
         self.assertIn("Shared returns 9", s.getvalue())
         self.assertIn("Log loss", s.getvalue())
 
+    def test_intervals_use_video_time_and_keep_outside_misses(self):
+        # Two earlier annotations share a block. Only the later one is in the
+        # candidate window. A single fight cannot supply an interval.
+        rows = [
+            f"{t},{team},{champion},{alive},{x},{z},{fight if t == 1000 else 0}"
+            for t in (50, 900, 1000)
+            for _, team, champion, alive, x, z, fight in (row.split(",") for row in self.rows)
+        ]
+        self.run_rows(rows[::-1])
+        baseline = pq.read_table(self.path).slice(20)
+        plain = evaluate(self.table, self.csv, baseline=baseline)
+        report = evaluate(self.table, self.csv, baseline=baseline, block_seconds=1)
+        for key in ("all", "clusters", "fight"):
+            pair = report[key]["paired"]
+            interval = pair.pop("interval")
+            self.assertEqual(interval["block_seconds"], 1)
+            self.assertEqual(interval["blocks"], 2)
+            self.assertEqual(interval["coverage_change"], pair["coverage_change"])
+            if key == "fight":
+                self.assertEqual(interval["contributing_blocks"], 1)
+                self.assertIsNone(interval["lower"])
+                self.assertIsNone(interval["upper"])
+            else:
+                self.assertEqual(pair["eligible"], 30)
+                self.assertEqual(interval["valid_draws"], 5000)
+                self.assertEqual((interval["lower"], interval["upper"]), (0, 0.8))
+        self.assertEqual(report, plain)
+
+    def test_interval_requires_baseline_and_positive_integer_duration(self):
+        self.run_rows(self.rows)
+        with self.assertRaisesRegex(ValueError, "baseline"):
+            evaluate(self.table, self.csv, block_seconds=60)
+        for bad in (0, -1, 0.5, True, "1"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "positive integer"):
+                evaluate(self.table, self.csv, baseline=self.table, block_seconds=bad)
+
+    def test_interval_command_formats_changes_in_percentage_points(self):
+        self.run_rows([row.replace("1000,", f"{t},", 1)
+                       for t in (900, 1000) for row in self.rows])
+        args = [str(self.path), str(self.csv), "--block-seconds", "1"]
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            main(args)
+        self.assertIn("baseline", err.getvalue())
+        args += ["--baseline", str(self.path)]
+        with contextlib.redirect_stdout(io.StringIO()) as s:
+            main([*args, "--json"])
+        self.assertEqual(json.loads(s.getvalue())["all"]["paired"]["interval"]["lower"], 0)
+        with contextlib.redirect_stdout(io.StringIO()) as s:
+            main(args)
+        self.assertIn("95% block interval +0.00 to +0.00 percentage points", s.getvalue())
+        self.assertIn("Contributing blocks 2/2", s.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as s:
+            main([*args, "--block-seconds", "60"])
+        self.assertIn("95% block interval unavailable", s.getvalue())
+        self.assertIn("Contributing blocks 1/1", s.getvalue())
+
     def test_command(self):
         expected = self.run_rows(self.rows)
         args = [str(self.path), str(self.csv)]

@@ -131,7 +131,7 @@ Did gap recovery help? [Compare two runs](docs/model.md#did-gap-recovery-help) o
 python -m rifttrace.evaluate refined.parquet reference.csv --baseline paths.parquet
 ```
 
-[Check how much the result varies](docs/model.md#does-the-gain-depend-on-one-fight) across minutes or games.
+Add `--block-seconds 60` to [check whether one fight drives the gain](docs/model.md#does-the-gain-depend-on-one-fight). The comparison keeps all ten players and both runs together when resampling each minute.
 
 If your model predicts a margin of error for each position, [test its uncertainty circles](docs/model.md#how-wide-should-the-uncertainty-circle-be) alongside accuracy at 450 units.
 

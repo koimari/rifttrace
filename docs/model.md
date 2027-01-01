@@ -394,7 +394,17 @@ Read `transitions[before][after]` from baseline to candidate. Each eligible play
 
 ### Does the gain depend on one fight?
 
-Ten missed champions during the same fight can share a single cause. To check how sensitive a comparison is to that fight, use `paired_interval` with one integer block ID per tick. Choose blocks before inspecting errors. Keep both runs and every champion together when resampling.
+Ten missed champions during the same fight can share a single cause. To see how sensitive the comparison is to a few moments, resample whole minutes of the recording.
+
+```sh
+python -m rifttrace.evaluate refined.parquet reference.csv --baseline paths.parquet --block-seconds 60
+```
+
+Choose a positive whole number of seconds before inspecting errors. Blocks start at video time zero. With 60-second blocks, annotations at 59.9 and 60.0 seconds belong to different blocks. Only blocks containing reference timestamps enter the resampling. A minute with annotations but no living fighters can contribute to the overall result while adding no fight observations.
+
+The text report shows the 95% interval for the change in percentage points alongside the number of contributing blocks. If the interval includes zero, the sampled blocks support a tie as well. A single contributing block gives no interval. With `--json`, find the bounds as fractions under `paired.interval` in each scored group.
+
+For custom boundaries or entire games, use `paired_interval` with one integer block ID per tick. Keep both runs and every champion together when resampling.
 
 ```python
 import numpy as np
