@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from .fast_decode import iter_minimap_batches, probe_video
+from .review import write_reviews
 
 
 def match(frames, examples):
@@ -118,13 +119,24 @@ def main(argv=None):
     )
     parser.add_argument("--start", type=float, default=0)
     parser.add_argument("--end", type=float)
+    parser.add_argument(
+        "--review-dir", type=Path,
+        help="Save a local JPEG with full frames and overlay crops for each candidate. "
+             "Choose a new directory.",
+    )
     args = parser.parse_args(argv)
+    if args.review_dir is not None and args.review_dir.exists():
+        parser.error("Choose a new directory for --review-dir.")
     try:
         spans = scan(
             args.video, args.roi, args.at or args.live_at, args.start, args.end,
             example_video=args.example_video, missing=args.live_at is not None,
         )
-    except ValueError as exc:
+        if args.review_dir is not None and spans:
+            end = args.end if args.end is not None else probe_video(args.video).duration_s
+            write_reviews(args.video, args.roi, spans, args.review_dir, args.start, end)
+            print(f"Review images saved in {args.review_dir}", file=sys.stderr)
+    except (ValueError, OSError) as exc:
         parser.error(str(exc))
     if args.live_at is not None:
         if not spans:

@@ -58,6 +58,21 @@ Each output line contains two video times in seconds. For example, `207.1 227.8`
 
 Repeat `--live-at` for alternative live designs in the same spot. A frame must miss **all** examples to count toward a gap. The same half-second minimum and three-sample joining rule apply. You can use `--example-video` with this mode. Run `--at` separately to find replay badges. Only badge scans print suggested `--exclude` arguments.
 
+### Reviewing candidates side by side
+
+Use a new directory for each scan. This example saves one local image per gap in the live overlay.
+
+```sh
+python -m rifttrace.replays game.mp4 --live-at 120 --roi 948 24 24 36 \
+  --start 120 --end 420 --review-dir review
+```
+
+Open `review/review-0001.jpg` to inspect the first candidate. The left column shows the full frame. The right column enlarges the rectangle you selected. Compare the start, middle and end with the surrounding frames. The scanner omits before or after samples when the interval reaches the scan boundary. The header shows the candidate range and each row shows the decoded video time in seconds.
+
+Check the game clock and look for a smaller live view inside the replay. A transition can cover the overlay while the minimap stays visible. Scrub the original video to settle the exact boundaries.
+
+The same option works with `--at`. Even with `--example-video`, images come from the recording being scanned. Printed times and suggested exclusions stay unchanged. With no candidates, the scanner creates no directory. Keep the JPEGs private if the footage is private.
+
 ### Marking known replays
 
 Use the video player's timeline, including when you set `--start`. This example tracks the minute beginning at 300 seconds, with two replay intervals.

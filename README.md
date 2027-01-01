@@ -103,6 +103,8 @@ If a replay badge repeats, [scan for it from one example](docs/model.md#finding-
 
 When replay graphics vary, [look for gaps in the live scoreboard](docs/model.md#finding-gaps-in-the-live-overlay) with `--live-at`. The scanner lists times to review, so you can check whether the minimap stayed live.
 
+Add [`--review-dir review`](docs/model.md#reviewing-candidates-side-by-side) to either scan to save a JPEG per interval. Each image pairs video frames with a close-up of the overlay so you can spot transitions and split screens.
+
 To check movement between two points, [score the whole route](docs/model.md#did-the-whole-route-match) or [compare departure and arrival times](docs/model.md#when-did-the-player-move). A path can leave at the right time and still end up in the wrong part of the map.
 
 ## Research

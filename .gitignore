@@ -12,6 +12,7 @@ assets/
 *.parquet
 *.npz
 *.jsonl
+review-*.jpg
 *.pt
 !rifttrace/rifttrace.pt
 .env*
