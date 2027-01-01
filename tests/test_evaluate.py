@@ -56,6 +56,29 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(r["all"]["by_source"]["interpolated"], {"count": 1, "correct": 1})
         self.assertEqual(r["all"]["by_source"]["held"], {"count": 1, "correct": 0})
 
+    def test_estimate_confidence_is_separate_from_detections(self):
+        report = self.run_rows(self.rows[::-1])
+        values = report["all"]["confidence_by_source"]
+        self.assertEqual(set(values), {"detected", "interpolated", "held"})
+        self.assertEqual(values["detected"]["returned"], 7)
+        self.assertEqual(values["detected"]["accuracy"], 1)
+        self.assertEqual(values["interpolated"]["accuracy"], 1)
+        self.assertEqual(values["held"]["accuracy"], 0)
+        self.assertAlmostEqual(values["held"]["mean"], 0.6)
+        self.assertAlmostEqual(values["held"]["log_loss"], -np.log1p(-float(np.float32(0.6))))
+        self.assertAlmostEqual(values["held"]["ece"], 0.6)
+        self.assertIsNone(report["fight"]["confidence_by_source"]["detected"])
+        weighted = sum(item["log_loss"] * item["returned"] for item in values.values())
+        self.assertAlmostEqual(weighted / 9, report["all"]["confidence"]["log_loss"])
+
+    def test_only_a_scored_counterpart_can_confirm_a_duplicate(self):
+        report = self.run_rows(self.rows)
+        # The held position follows red slot 3, outside the three annotated fighters.
+        self.assertEqual(report["all"]["nearby_errors"]["duplicate"], 1)
+        self.assertEqual(report["fight"]["nearby_errors"]["unresolved"], 1)
+        self.assertEqual(report["fight"]["nearby_errors"]["duplicate"], 0)
+        self.assertEqual(report["fight"]["swap_rate"], 0.5)
+
     def test_outside_window_and_cuts_are_misses(self):
         rows = [row.replace("1000,", f"{t},", 1) for t in (900, 1100, 1300) for row in self.rows]
         r = self.run_rows(rows)
@@ -66,6 +89,8 @@ class EvaluationTests(unittest.TestCase):
         self.assertIsNone(r["all"]["confidence"]["brier"])
         self.assertIsNone(r["all"]["confidence"]["log_loss"])
         self.assertIsNone(r["all"]["swap_rate"])
+        self.assertTrue(all(v is None for v in r["all"]["confidence_by_source"].values()))
+        self.assertEqual(sum(r["all"]["nearby_errors"].values()), 0)
         json.dumps(r, allow_nan=False)
 
     def test_dead_and_optional_fight_column(self):

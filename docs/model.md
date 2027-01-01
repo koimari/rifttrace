@@ -277,6 +277,10 @@ python -m rifttrace.evaluate paths.parquet reference.csv
 python -m rifttrace.evaluate paths.parquet reference.csv --json
 ```
 
+Check whether estimates are as reliable as detections. In the JSON report, each scored group (`all`, `clusters` and `fight`) has a `confidence_by_source` table. Compare `mean` with `accuracy` for each of `detected`, `interpolated` and `held`. A source with no samples in the group has a null entry.
+
+For example, a mean of 0.80 and accuracy of 0.60 for held positions means the tracker overestimated their accuracy by 20 percentage points. Check `returned` before drawing conclusions from a small group. Each entry also includes `log_loss`, `brier` and `ece`. These measures cover returned positions only. Use `by_source` to count missing, unavailable and out-of-window samples.
+
 Use the header in [examples/reference.csv](../examples/reference.csv). Its coordinates illustrate the format. Replace them with independent annotations from your recording. You can score selected timestamps. Each one requires ten rows, in any order.
 
 | Column | Meaning |
@@ -334,6 +338,8 @@ Each incorrect **returned** position counts once. The four counts sum to `return
 Proximity alone cannot establish an identity swap. A late estimate or a broadcast replay can also place the prediction near someone else.
 
 ### Did two tracks trade places?
+
+The evaluator includes `nearby_errors` in each scored group with `--json`. A living player outside the group can explain proximity, but their track cannot confirm a reciprocal or duplicate match in that group.
 
 Pass `by_match=True` to inspect the errors behind `swap_rate`. In this example, the first two tracks trade places. The third follows the fourth player, whose own track stays correct.
 

@@ -86,6 +86,16 @@ def _align(table, times):
     return xy, confidence, source
 
 
+def _confidence_summary(stats):
+    return dict(
+        accuracy=stats["returned_accuracy"],
+        mean=stats["mean_confidence"],
+        brier=stats["brier"],
+        log_loss=stats["log_loss"],
+        ece=stats["ece"],
+    )
+
+
 def evaluate(table, reference, *, baseline=None, block_seconds=None):
     """Compare aligned exports, optionally resampling blocks anchored at video time zero."""
     if block_seconds is not None:
@@ -118,7 +128,7 @@ def evaluate(table, reference, *, baseline=None, block_seconds=None):
     def report(mask):
         if not mask.any():
             return None
-        result = score(xy, target, mask, alive=alive, teams=teams)
+        result = score(xy, target, mask, alive=alive, teams=teams, by_match=True)
         result["groups"] = group_score(xy, target, mask)
         if baseline is not None:
             result["paired"] = paired_score(before, xy, target, mask)
@@ -136,16 +146,20 @@ def evaluate(table, reference, *, baseline=None, block_seconds=None):
                 count=int(common.sum()), baseline_log_loss=old_loss, candidate_log_loss=new_loss
             )
         c = calibration(xy, target, mask, confidence)
-        result["confidence"] = dict(
-            accuracy=c["returned_accuracy"], mean=c["mean_confidence"],
-            brier=c["brier"], log_loss=c["log_loss"], ece=c["ece"], bins=c["bins"],
-        )
+        result["confidence"] = dict(**_confidence_summary(c), bins=c["bins"])
         result["by_source"] = {}
+        result["confidence_by_source"] = {}
         for label in ("detected", "interpolated", "held", "missing", "unavailable", "outside"):
             selected = mask & (source == label)
             result["by_source"][label] = dict(
                 count=int(selected.sum()), correct=int((hits & selected).sum())
             )
+            if label in ("detected", "interpolated", "held"):
+                summary = None
+                if selected.any():
+                    stats = calibration(xy, target, selected, confidence)
+                    summary = dict(returned=stats["returned"], **_confidence_summary(stats))
+                result["confidence_by_source"][label] = summary
         return result
 
     return dict(
@@ -165,7 +179,9 @@ def main(argv=None):
         "--block-seconds", type=int,
         help="Estimate a 95%% interval for the change vs --baseline using whole video blocks.",
     )
-    parser.add_argument("--json", action="store_true", help="Include source counts and calibration")
+    parser.add_argument(
+        "--json", action="store_true", help="Include nearby errors and confidence by source"
+    )
     args = parser.parse_args(argv)
     try:
         baseline = None
