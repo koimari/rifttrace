@@ -11,6 +11,43 @@ def path(*xs):
 
 
 class DepartureTests(unittest.TestCase):
+    def test_always_predicting_departure_can_hide_missed_stays(self):
+        routes = [path(0, 450, 0)] * 9 + [path(0, 449, 0)]
+        p, mask = [0.9] * 10, [True] * 10
+        report = departure_score(p, routes, mask, by_class=True)
+        self.assertEqual(report["accuracy"], 0.9)
+        self.assertEqual(report.pop("balanced_accuracy"), 0.5)
+        classes = report.pop("by_class")
+        self.assertEqual(classes["departure"]["recall"], 1)
+        self.assertEqual(classes["stay"]["recall"], 0)
+        self.assertAlmostEqual(classes["stay"]["log_loss"], -np.log(0.1))
+        self.assertEqual(report, departure_score(p, routes, mask))
+
+    def test_class_breakdown_counts_misses_against_the_actual_class(self):
+        routes = [path(0, 500), path(0, 500), path(0, 100), path(0, 200)]
+        report = departure_score(
+            [0.5, np.nan, np.nan, 0.1], routes, [1, 1, 1, 0], fallback=0.8, by_class=True
+        )
+        move = report["by_class"]["departure"]
+        stay = report["by_class"]["stay"]
+        self.assertEqual((move["eligible"], move["returned"], move["correct"]), (2, 1, 1))
+        self.assertEqual((stay["eligible"], stay["returned"], stay["correct"]), (1, 0, 0))
+        self.assertAlmostEqual(move["log_loss"], -np.log(0.5 * 0.8) / 2)
+        self.assertAlmostEqual(move["returned_log_loss"], -np.log(0.5))
+        self.assertAlmostEqual(stay["log_loss"], -np.log(0.2))
+        self.assertIsNone(stay["returned_log_loss"])
+        self.assertEqual(report["balanced_accuracy"], 0.25)
+
+    def test_balance_is_undefined_without_both_reference_classes(self):
+        for end, absent in ((500, "stay"), (100, "departure")):
+            report = departure_score([np.nan], [path(0, end)], [True], by_class=True)
+            self.assertIsNone(report["balanced_accuracy"])
+            missing = report["by_class"][absent]
+            self.assertEqual(missing["eligible"], 0)
+            self.assertIsNone(missing["recall"])
+            self.assertIsNone(missing["log_loss"])
+            json.dumps(report, allow_nan=False)
+
     def test_departure_includes_a_brief_exit_and_boundary(self):
         routes = [path(0, 450, 0), path(0, 449, 0), path(0, 200, 500)]
         report = departure_score([0.5, 0.9, 0.1], routes, [True] * 3)

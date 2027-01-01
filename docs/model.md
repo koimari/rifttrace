@@ -462,14 +462,20 @@ reference = [
     [[3000, 500], [3200, 500], [3600, 500]],  # left at the final sample
 ]
 probability = [0.8, 0.1, float("nan")]
-report = departure_score(probability, reference, [True, True, True])
+report = departure_score(probability, reference, [True, True, True], by_class=True)
 print(report["accuracy"])  # 2/3
 print(report["recall"])    # 1/2 of actual departures
+print(report["by_class"]["stay"]["recall"])  # 1/1 of actual stays
+print(report["balanced_accuracy"])  # (1/2 + 1) / 2 = 0.75
 ```
 
 Choose eligible routes from complete reference data before looking at the predictions. Set the probability to NaN for a missing forecast. Probabilities of 0.5 or more predict a departure. Missing calls count as incorrect even if the player stays nearby.
 
 Compare `log_loss` on all eligible routes with `returned_log_loss` on calls only. For a missing call, the full score uses `fallback=0.5` by default. You can supply a fixed departure rate estimated on separate training games. Use the same fallback for both runs. Both scores use natural logs and a floor of `1e-12` on the probability of the observed outcome. Lower is better.
+
+**Check both departures and stays.** If nine of ten players leave, predicting departure every time scores 90% accuracy while missing the only stay. Balanced accuracy gives each group equal weight, so this forecast scores 50%.
+
+With `by_class=True`, the `departure` and `stay` entries group routes by what actually happened. Each reports eligible, returned and correct counts, recall and both log losses. A missed call lowers recall for its group. If either group is absent, balanced accuracy is `None`. The default report keeps its original fields.
 
 This measures the probability of movement. Use [route accuracy](#did-the-whole-route-match) to check where the player went.
 

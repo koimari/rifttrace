@@ -279,7 +279,7 @@ def _binary_log_loss(p, observed):
     return float(np.mean(-np.log(np.maximum(likelihood, 1e-12))))
 
 
-def departure_score(probability, reference, eligible, *, fallback=0.5):
+def departure_score(probability, reference, eligible, *, fallback=0.5, by_class=False):
     """Score one departure probability per route over the supplied horizon.
 
     Reference paths have shape [route, step, 2] and include the start.
@@ -287,6 +287,10 @@ def departure_score(probability, reference, eligible, *, fallback=0.5):
     Probabilities of 0.5 or higher call a departure. A NaN is a missing call
     and never earns a correct decision. Only the full log loss substitutes
     the fixed fallback probability. Both losses use natural logs.
+
+    Set by_class=True for counts, recall and losses on actual departures
+    and stays separately. Balanced accuracy averages their recalls and
+    is undefined (None) when either reference class is absent.
     """
     target = np.asarray(reference, float)
     p = np.asarray(probability)
@@ -314,16 +318,34 @@ def departure_score(probability, reference, eligible, *, fallback=0.5):
     hits = int((called & event).sum())
     stays = int((returned & ~called & ~event).sum())
     events = int(event.sum())
-    return dict(
+    filled = np.where(returned, p, float(prior))
+    report = dict(
         eligible=len(p), returned=int(returned.sum()), events=events,
         correct=hits + stays, accuracy=(hits + stays) / len(p),
         correct_departures=hits, correct_stays=stays,
         false_departures=int((called & ~event).sum()),
         recall=hits / events if events else None,
         fallback=float(prior),
-        log_loss=_binary_log_loss(np.where(returned, p, float(prior)), event),
+        log_loss=_binary_log_loss(filled, event),
         returned_log_loss=_binary_log_loss(p[returned], event[returned]),
     )
+    if by_class:
+        groups = {}
+        for name, subset, correct in (("departure", event, hits), ("stay", ~event, stays)):
+            count = int(subset.sum())
+            calls = subset & returned
+            groups[name] = dict(
+                eligible=count, returned=int(calls.sum()), correct=correct,
+                recall=correct / count if count else None,
+                log_loss=_binary_log_loss(filled[subset], event[subset]),
+                returned_log_loss=_binary_log_loss(p[calls], event[calls]),
+            )
+        report["by_class"] = groups
+        report["balanced_accuracy"] = (
+            (groups["departure"]["recall"] + groups["stay"]["recall"]) / 2
+            if 0 < events < len(p) else None
+        )
+    return report
 
 
 def _movement_events(paths):
