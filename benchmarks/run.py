@@ -1,6 +1,7 @@
 """CPU benchmark for the public RiftTrace engine. No footage or downloads."""
 
 import hashlib
+import inspect
 import json
 import platform
 import sys
@@ -57,6 +58,9 @@ def fixture(seed, directory):
 
 def crossing(model, directory, seed):
     bg, players, frames, truth = fixture(seed, directory)
+    options = {}
+    if "include_edges" in inspect.signature(engine.extract_candidates).parameters:
+        options["include_edges"] = True
     batches = [(range(i, i + 12), None, frames[i : i + 12]) for i in range(0, 120, 12)]
     with (
         patch.object(engine, "iter_minimap_batches", return_value=iter(batches)),
@@ -64,9 +68,10 @@ def crossing(model, directory, seed):
     ):
         gate.return_value.is_live_batch.side_effect = lambda images: np.ones(len(images), bool)
         peaks, ids, count, *_ = engine.extract_candidates(
-            model, True, DEVICE, None, players, {}, 0, 12, bg
+            model, True, DEVICE, None, players, {}, 0, 12, bg, **options
         )
-    assert count == len(truth) and ids == list(range(3, count - 3))
+    margin = 0 if options.get("include_edges") else 3
+    assert count == len(truth) and ids == list(range(margin, count - margin))
     xy, scores = cli.track(peaks, ids)
     coords, kind, quality = cli.recover(xy, scores, np.asarray(ids))
     if hasattr(cli, "refine_gaps"):

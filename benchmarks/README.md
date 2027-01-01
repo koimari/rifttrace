@@ -6,7 +6,7 @@ These tests measure changes in the public engine while holding the weights and i
 
 ## Results by revision
 
-Each column shows a count of successful samples except for log loss, where lower is better. The crossing test returned 4,560 positions in every run. Missing positions count against accuracy. Only returned positions enter log loss.
+Each column shows a count of successful samples except for log loss, where lower is better. Missing positions count against accuracy. Only returned positions enter log loss. The first five revisions returned 4,560 positions. The sixth returned all 4,800, so its loss also includes the clip edges.
 
 | Engine | Change | Crossings / 4800 | Middle / 1200 | Log loss | Turns / 3360 | Crops / 320 | Cuts / 72 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -15,8 +15,9 @@ Each column shows a count of successful samples except for log loss, where lower
 | [`03a288b`](https://github.com/koimari/rifttrace/tree/03a288bc50a2bc4d00527cdb7369c739db2554b9) | Team-specific crops | 4527 | 1167 | 0.039867 | 3194 | 320 | 36 |
 | [`c1e6282`](https://github.com/koimari/rifttrace/tree/c1e628276e2976747136adb0b37a8dec7b3ce792) | Short cut isolation | 4527 | 1167 | 0.039867 | 3194 | 320 | 72 |
 | [`791676c`](https://github.com/koimari/rifttrace/tree/791676c7d1a4d44e1670198c6c376280533978fa) | Replay-aware calibration | 4527 | 1167 | 0.039867 | 3194 | 320 | 72 |
+| [`ccbf5b0`](https://github.com/koimari/rifttrace/tree/ccbf5b000fe697bb5319e3ca26de8a3bf554e708) | Clip edges | 4767 | 1167 | 0.038485 | 3194 | 320 | 72 |
 
-The crop fix improved agreement with independent scoring while crossing accuracy stayed flat and log loss rose slightly. The last revision changes calibration on marked replays. These fixtures provide a fixed live mask, so the tie is expected. The cards use the last tested snapshot for their headline values.
+The crop fix improved agreement with independent scoring while crossing accuracy stayed flat and log loss rose slightly. Replay-aware calibration had no effect because the fixtures provide a fixed live mask. With edge processing enabled, the detector reached all 240 previously unavailable samples. The middle three seconds still accounted for all 33 misses. The cards use the last tested snapshot for their headline values.
 
 ## Reproduce the results
 
@@ -26,7 +27,7 @@ Use a full Git clone with the [project dependencies](../CONTRIBUTING.md#local-ch
 python benchmarks/run.py
 ```
 
-This prints one JSON object for the working tree. To compare the five published snapshots, run
+This prints one JSON object for the working tree. To compare the six published snapshots, run
 
 ```sh
 python benchmarks/history.py > local-results.json
@@ -40,9 +41,9 @@ The history command uses `git archive` to extract each pinned version of `rifttr
 
 Four generated clips last 12 seconds each at 10 Hz. Ten circular icons approach the middle of a textured map in two groups, cross, then spread out. Seeds 11, 22, 33 and 44 determine the image texture, icon artwork, starting offsets and drawing order. All ten players remain eligible, including those hidden behind other icons.
 
-The test supplies cropped images, the clean background and a fixed live mask. It runs the packaged checkpoint, candidate extraction, tracking and recovery. It bypasses video decoding, automatic map location and live-frame classification. The initial commit uses `--estimate-gaps` behavior. Later builds also apply the opt-in `--refine-gaps` stage. The comparison therefore measures the available recovery pipeline. Default inference leaves gaps open.
+The test supplies cropped images, the clean background and a fixed live mask. It runs the packaged checkpoint, candidate extraction, tracking and recovery. It bypasses video decoding, automatic map location and live-frame classification. The initial commit uses `--estimate-gaps` behavior. Later builds apply `--refine-gaps` and then `--include-edges` as they become available. These options are off by default.
 
-- A hit is within 450 map units of the right player. All 4,800 player samples count, including the first and last three frames of every clip. Those edges alone cost 240 samples.
+- A hit is within 450 map units of the right player. All 4,800 player samples count, including the first and last three frames of every clip. Those frames make up 5% of each 12-second clip. In a 30-minute recording they represent only 0.033%.
 - The middle three seconds of each clip contribute 1,200 of those samples. They test overlap without modeling combat.
 - `return_loss_sum` sums binary natural-log loss for the 450-unit hit event on returned positions, using the exported confidence levels and a probability floor of 10⁻¹². Divide the sum across clips by total returns. Lower is better. Check the return count alongside this conditional metric.
 

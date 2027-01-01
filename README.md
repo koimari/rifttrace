@@ -87,18 +87,18 @@ A **detected** position comes from a tracked icon. **Interpolated** positions us
 
 ## Benchmarks
 
-**Five engine revisions. One checkpoint.** We ran the same synthetic inputs through five public Git snapshots on CPU. The first two cards measure position accuracy, including misses. The other two check whether the engine scores overlapping players consistently and keeps detector inputs on the correct side of a cut.
+**Six engine revisions. One checkpoint.** Each snapshot runs on the same generated inputs on CPU. The first two cards measure position accuracy, including misses. The other two check whether the engine scores overlapping players consistently and keeps detector inputs on the correct side of a cut.
 
 <p align="center">
-  <img src="benchmarks/crossings.svg" width="410" alt="Synthetic crossing accuracy rose from 93.42% to 94.31% with gap refinement.">
+  <img src="benchmarks/crossings.svg" width="410" alt="Synthetic crossing accuracy rose from 93.42% to 94.31% with gap refinement and 99.31% with clip edges included.">
   <img src="benchmarks/turns.svg" width="410" alt="Accuracy on hidden turns rose from 58.93% to 95.06% with gap refinement.">
   <img src="benchmarks/crops.svg" width="410" alt="Agreement with separate crop scoring rose from 50% to 100% after the team identity fix.">
   <img src="benchmarks/cuts.svg" width="410" alt="Correctly isolated detector clips rose from 50% to 100% after the short-cut fix.">
 </p>
 
-**43 more positions** landed within 450 units of the right player across four generated crossings. The middle three seconds of each clip accounted for the entire net gain. The initial build used gap recovery. Later builds also used experimental refinement. Both are opt-in.
+**Where did the gains come from?** Gap refinement recovered 43 more positions during the crossings. The latest build added another 240 by processing the first and last three frames of each clip. Accuracy in the middle stayed at 1,167 of 1,200. Short clips give the edges unusually high weight.
 
-The horizontal labels are commit IDs. Each change is measured in percentage points (pp) from the first build, using unrounded counts. The crossing chart zooms in on 93–95%. The [real recordings below](#accuracy) have a separate evaluation.
+The crossing test enables opt-in recovery, refinement and edge processing as each becomes available. Horizontal labels are commit IDs. Changes are in percentage points (pp) from the first build, using unrounded counts. The crossing chart spans 92–100%. See [real recordings](#accuracy) for a separate evaluation.
 
 [Results by revision](benchmarks/README.md#results-by-revision) · [Reproduce on CPU](benchmarks/README.md#reproduce-the-results) · [Raw counts](benchmarks/results.json)
 

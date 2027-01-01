@@ -12,7 +12,7 @@ else:
 HERE = Path(__file__).resolve().parent
 # Ranges are printed on every chart. Fail if a new result would be clipped.
 CARDS = {
-    "crossings": ("Crossing paths", "Positions within 450 units", "#67e4cb", 93, 95),
+    "crossings": ("Crossing paths", "Positions within 450 units", "#67e4cb", 92, 100),
     "turns": ("Turns during gaps", "Hidden positions within 450 units", "#67e4cb", 0, 100),
     "crops": (
         "Overlapping opponents",
@@ -93,8 +93,8 @@ def card(data, key):
             f'<circle cx="{x}" cy="{y}" r="4.5" fill="{accent if last else "#0e1d28"}" '
             f'stroke="{accent}" stroke-width="2"/>'
         )
-        text(x, y - 11, percent(values[i]), 13, color, 700, "middle")
-        text(x, 247, REVISIONS[i][:7], 13, color if last else muted, 400, "middle", True)
+        text(x, y - 11, percent(values[i]), 12, color, 700, "middle")
+        text(x, 247, REVISIONS[i][:7], 12, color if last else muted, 400, "middle", True)
 
     parts.append('<path d="M22 263 H398" stroke="#2b4251"/>')
     text(22, 286, "Latest build", 14, muted)
