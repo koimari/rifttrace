@@ -47,7 +47,23 @@ def _outcomes(predicted, reference, eligible, radius):
     return xy, target, mask, valid, hit
 
 
-def score(predicted, reference, eligible, radius=450.0, *, alive=None, teams=None):
+def _nearby_errors(near, swap, hit):
+    """Partition the numerator of the swap proxy into player samples."""
+    counts = near.sum(-1)
+    unique = near & (swap & (counts == 1))[..., None]
+    reciprocal = (unique & unique.swapaxes(1, 2)).any(-1)
+    duplicate = (unique & hit[:, None, :]).any(-1)
+    ambiguous = swap & (counts > 1)
+    unresolved = swap & ~(reciprocal | duplicate | ambiguous)
+    return dict(
+        reciprocal=int(reciprocal.sum()),
+        duplicate=int(duplicate.sum()),
+        ambiguous=int(ambiguous.sum()),
+        unresolved=int(unresolved.sum()),
+    )
+
+
+def score(predicted, reference, eligible, radius=450.0, *, alive=None, teams=None, by_match=False):
     """Score [time, champion, 2] positions using [time, champion] masks.
 
     Only eligible players enter the counts. By default they also form the
@@ -55,6 +71,9 @@ def score(predicted, reference, eligible, radius=450.0, *, alive=None, teams=Non
     alive mask to include other living champions as possible matches.
     Optionally provide one "blue" or "red" label per champion to break
     down incorrect returned positions by nearby players' teams.
+    With by_match=True, classify errors near another player by whether
+    the two estimates crossed, coincided with the same reference, or
+    lack a unique, confirmed counterpart. A reciprocal pair counts twice.
     """
     xy, target, mask, valid, hit = _outcomes(predicted, reference, eligible, radius)
     comparison = mask if alive is None else _mask(alive)
@@ -73,6 +92,8 @@ def score(predicted, reference, eligible, radius=450.0, *, alive=None, teams=Non
         coverage=float(hit.sum() / mask.sum()),
         swap_rate=float(swap.sum() / valid.sum()) if valid.any() else None,
     )
+    if by_match:
+        report["nearby_errors"] = _nearby_errors(near, swap, hit)
     if teams is not None:
         side = _teams(teams, mask.shape[1])
         same = side[:, None] == side[None, :]

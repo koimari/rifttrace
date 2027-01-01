@@ -30,6 +30,55 @@ class InputTests(unittest.TestCase):
         self.assertEqual(group_score(xy, xy, mask, radius=np.float32(0))["all_correct"], 1)
 
 
+class NearbyErrorTests(unittest.TestCase):
+    def test_distinguish_crossed_paths_from_two_tracks_on_one_player(self):
+        target = np.array([[[0, 0], [1000, 0], [2000, 0], [3000, 0]]])
+        predicted = target[:, [1, 0, 3, 3]]
+        mask = [[True] * 4]
+        basic = score(predicted, target, mask)
+        self.assertNotIn("nearby_errors", basic)
+        detail = score(predicted, target, mask, by_match=True)
+        self.assertEqual(
+            detail.pop("nearby_errors"),
+            dict(reciprocal=2, duplicate=1, ambiguous=0, unresolved=0),
+        )
+        self.assertEqual(detail, basic)
+        self.assertEqual(detail["swap_rate"], 3 / 4)
+
+    def test_excluded_counterpart_cannot_confirm_a_match(self):
+        target = [[[0, 0], [1000, 0], [2000, 0]]]
+        for counterpart in ([0, 0], [1000, 0], [np.nan, np.nan]):
+            predicted = [[[1000, 0], counterpart, [np.nan, np.nan]]]
+            report = score(
+                predicted, target, [[True, False, True]],
+                alive=[[True] * 3], by_match=True,
+            )
+            self.assertEqual(report["eligible"], 2)
+            self.assertEqual(report["returned"], 1)
+            self.assertEqual(report["nearby_errors"]["unresolved"], 1)
+            self.assertEqual(sum(report["nearby_errors"].values()), 1)
+            json.dumps(report, allow_nan=False)
+
+    def test_reciprocal_requires_unique_neighbors_in_both_directions(self):
+        target = [[[0, 0], [1000, 0], [1200, 0], [3000, 0]]]
+        predicted = [[[1100, 0], [0, 0], [1200, 0], [5000, 0]]]
+        report = score(
+            predicted, target, [[True] * 4], radius=100,
+            teams=["blue", "red", "blue", "red"], by_match=True,
+        )
+        self.assertEqual(
+            report["nearby_errors"],
+            dict(reciprocal=0, duplicate=0, ambiguous=1, unresolved=1),
+        )
+        self.assertEqual(report["error_proximity"]["both"], 1)
+        self.assertEqual(report["swap_rate"], 0.5)
+
+    def test_no_returns(self):
+        report = score([[[np.nan, 0]]], [[[0, 0]]], [[True]], by_match=True)
+        self.assertIsNone(report["swap_rate"])
+        self.assertEqual(sum(report["nearby_errors"].values()), 0)
+
+
 class PairedTests(unittest.TestCase):
     def test_every_transition_including_unchanged_misses(self):
         points = [[450, 0], [451, 0], [np.nan, 0]]

@@ -289,6 +289,31 @@ Each incorrect **returned** position counts once. The four counts sum to `return
 
 Proximity alone cannot establish an identity swap. A late estimate or a broadcast replay can also place the prediction near someone else.
 
+### Did two tracks trade places?
+
+Pass `by_match=True` to inspect the errors behind `swap_rate`. In this example, the first two tracks trade places. The third follows the fourth player, whose own track stays correct.
+
+```python
+from rifttrace.metrics import score
+
+reference = [[[0, 0], [1000, 0], [2000, 0], [3000, 0]]]
+predicted = [[[1000, 0], [0, 0], [3000, 0], [3000, 0]]]
+report = score(predicted, reference, [[True] * 4], by_match=True)
+print(report["nearby_errors"])
+# {'reciprocal': 2, 'duplicate': 1, 'ambiguous': 0, 'unresolved': 0}
+```
+
+The counts sum to the number of incorrect returns within the scoring radius of another living player. Each player contributes at most one count per timestamp.
+
+| Field | What the coordinates show |
+| --- | --- |
+| `reciprocal` | Each of two players is uniquely near the other's reference position. A pair contributes two errors. |
+| `duplicate` | The estimate is uniquely near a player whose own estimate is correct. |
+| `ambiguous` | More than one living player is within the radius. |
+| `unresolved` | Exactly one player is nearby, but their estimate is missing, outside the scoring subset or supports neither pattern. |
+
+These patterns help you choose frames to review. They cannot establish why a track went wrong. Pass `alive` when scoring a subset so a nearby player outside it can still make a match ambiguous.
+
 ### Did gap recovery help?
 
 Compare two exports from the same recording against one reference. Put the new run first.
