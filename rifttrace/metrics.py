@@ -3,8 +3,7 @@
 import numpy as np
 
 
-def score(predicted, reference, eligible, radius=450.0):
-    """Arrays have shape [time, champion, 2]. The mask has shape [time, champion]."""
+def _outcomes(predicted, reference, eligible, radius):
     xy, target = np.asarray(predicted, float), np.asarray(reference, float)
     mask = np.asarray(eligible, bool)
     if xy.shape != target.shape or xy.shape != mask.shape + (2,) or mask.ndim != 2:
@@ -15,6 +14,12 @@ def score(predicted, reference, eligible, radius=450.0):
         raise ValueError("No eligible samples")
     valid = mask & np.isfinite(xy).all(-1)
     hit = valid & (np.linalg.norm(xy - target, axis=-1) <= radius)
+    return xy, target, mask, valid, hit
+
+
+def score(predicted, reference, eligible, radius=450.0):
+    """Arrays have shape [time, champion, 2]. The mask has shape [time, champion]."""
+    xy, target, mask, valid, hit = _outcomes(predicted, reference, eligible, radius)
     near = np.linalg.norm(xy[:, :, None, :] - target[:, None, :, :], axis=-1) <= radius
     swap = valid & ~hit & (near & mask[:, None, :]).any(-1)
     return dict(
@@ -23,4 +28,51 @@ def score(predicted, reference, eligible, radius=450.0):
         correct=int(hit.sum()),
         coverage=float(hit.sum() / mask.sum()),
         swap_rate=float(swap.sum() / valid.sum()) if valid.any() else None,
+    )
+
+
+def calibration(predicted, reference, eligible, confidence):
+    """Compare confidence with correctness within 450 units on pre-aligned positions.
+
+    Confidence has the same [time, champion] shape as the eligibility mask.
+    Missing positions count against coverage. Only returned positions enter
+    the probability scores. Empty groups have undefined rates (None).
+    """
+    _, _, mask, valid, hit = _outcomes(predicted, reference, eligible, 450.0)
+    values = np.asarray(confidence)
+    if values.shape != mask.shape:
+        raise ValueError("Confidence must match the eligibility mask")
+    p = values[valid].astype(float)
+    if not (np.isfinite(p) & (p >= 0) & (p <= 1)).all():
+        raise ValueError("Returned positions require finite confidence in [0, 1]")
+    y = hit[valid]
+
+    # Match the export precision so a float32 score of 0.90 enters the top bin.
+    edges = np.arange(1, 10) / 10
+    if np.issubdtype(values.dtype, np.floating):
+        edges = edges.astype(values.dtype)
+    index = np.searchsorted(edges, p, side="right")
+    counts = np.bincount(index, minlength=10)
+    totals = np.bincount(index, weights=p, minlength=10)
+    hits = np.bincount(index, weights=y, minlength=10)
+    bins = [
+        dict(
+            lower=i / 10,
+            upper=(i + 1) / 10,
+            count=int(n),
+            mean_confidence=float(totals[i] / n) if n else None,
+            accuracy=float(hits[i] / n) if n else None,
+        )
+        for i, n in enumerate(counts)
+    ]
+    return dict(
+        eligible=int(mask.sum()),
+        returned=len(p),
+        correct=int(y.sum()),
+        coverage=float(y.sum() / mask.sum()),
+        returned_accuracy=float(y.mean()) if len(p) else None,
+        mean_confidence=float(p.mean()) if len(p) else None,
+        brier=float(np.mean((p - y) ** 2)) if len(p) else None,
+        ece=float(np.abs(totals - hits).sum() / len(p)) if len(p) else None,
+        bins=bins,
     )

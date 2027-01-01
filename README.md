@@ -67,7 +67,7 @@ An illustrative excerpt with gap recovery enabled follows. Coordinates use the i
 
 A **detected** position comes from a tracked icon. **Interpolated** positions use observations on both sides of a gap. **Held** positions reuse a nearby observation. **Missing** means no position was returned for that champion. **Unavailable** means the frame could not be used.
 
-`confidence` is a coarse estimate of how often similar positions land within 450 game units of the correct champion. The export also includes `score`, the underlying tracking or recovery score. [How to interpret confidence →](docs/model.md#confidence)
+`confidence` is a coarse estimate of how often similar positions land within 450 game units of the correct champion. The export also includes `score`, the underlying tracking or recovery score. If you have reference positions, [check confidence on your own footage](docs/model.md#checking-confidence-on-your-own-footage).
 
 ## Accuracy
 

@@ -43,6 +43,37 @@ Observed hit rates for returned positions with recovery enabled are shown below.
 
 Do not infer that a champion is visible, alive or moving solely from an estimate. For manual review, check source and confidence together. An estimate can be especially misleading during a dash, death, recall or teleport.
 
+### Checking confidence on your own footage
+
+With independently labeled positions, you can check whether a group of predictions marked 90% is correct about nine times out of ten. Align timestamps and player order first. Keep missing predictions in the arrays. This synthetic example has one hit, one error and one miss.
+
+```python
+import numpy as np
+
+from rifttrace.metrics import calibration
+
+reference = np.array([[[500, 500], [1500, 500], [2500, 500]]])
+predicted = np.array([[[600, 500], [2100, 500], [np.nan, np.nan]]])
+eligible = [[True, True, True]]
+confidence = [[0.95, 0.70, 0.0]]
+
+report = calibration(predicted, reference, eligible, confidence)
+print(report["coverage"])           # 1/3 of eligible positions were correct
+print(report["returned_accuracy"])  # 1/2 of returned positions were correct
+print(report["bins"][-1])          # Confidence from 0.90 through 1.00
+```
+
+The event is a position within 450 units of the correct champion. Only returned positions have probabilities to evaluate. Report coverage alongside these measures.
+
+| Field | How to read it |
+| --- | --- |
+| `mean_confidence` | Compare with `returned_accuracy` to see whether predictions are too confident on average. |
+| `brier` | Mean squared difference between confidence and the hit indicator. Lower is better. |
+| `ece` | Expected calibration error. Average the absolute confidence gap in each bin, weighted by the number of returns in that bin. |
+| `bins` | Ten equal intervals with sample counts, mean confidence and observed accuracy. Each includes its lower edge. Only the last includes its upper edge. |
+
+Empty bins have a count of zero and undefined rates (`None`). Check sample counts before interpreting a bin. Repeat with separate masks for detections, estimates and crowded moments to see where a pooled result hides errors.
+
 ## Evaluation
 
 The standalone CLI processed two spectator recordings using the synthetic checkpoint, the roster, local portraits and automatic crop detection. The recovery results below use `--estimate-gaps`. A game window was supplied in video seconds. Scoring used previously established clock offsets and one-second reference ticks after export. The two games were used repeatedly during development, including for selecting recovery settings. They are regression checks. A new league, overlay or recording needs independent evaluation.
