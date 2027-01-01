@@ -225,6 +225,37 @@ Both runs get one of three positions right. Recovery finds the first player, los
 
 Read `transitions[before][after]` from baseline to candidate. Each eligible player at each tick counts once. The three states are `correct` (within the radius), `misplaced` (returned outside it) and `missing` (no finite position). The nine counts sum to `eligible`. Multiply `coverage_change` by 100 for the change in percentage points. Use the same comparison on a fighter mask to check for regressions in combat.
 
+### Finding crowded moments
+
+If you have reference positions but no fight annotations, `cluster_mask` can find moments when the two teams come together. It links living champions at most 2,000 units apart and selects groups with at least three players from each team. A chain of neighbors can connect players farther apart than 2,000 units. A dead champion cannot connect two groups.
+
+This example has a 3v3 near the river. Four other players are far away. The tracker misses one player in the group.
+
+```python
+import numpy as np
+
+from rifttrace.metrics import cluster_mask, group_score, score
+
+teams = ["blue"] * 5 + ["red"] * 5
+reference = np.array([[
+    [6500, 7300], [6800, 7500], [6900, 7000], [1200, 9000], [2000, 1000],
+    [8000, 7500], [8200, 7400], [8150, 7900], [13000, 6000], [9000, 13000],
+]], dtype=float)
+alive = np.ones((1, 10), dtype=bool)
+crowded = cluster_mask(reference, alive, teams)
+predicted = reference.copy()
+predicted[0, 1] = np.nan
+
+if crowded.any():
+    players = score(predicted, reference, crowded, alive=alive, teams=teams)
+    print(players["correct"], players["eligible"])  # 5 6
+    print(group_score(predicted, reference, crowded)["all_correct"])  # 0
+```
+
+Set `min_per_team=5` to require a connected 5v5. Use `max_distance` to change the link distance independently of the 450-unit scoring radius. When several groups qualify, the mask includes all of them and `group_score` counts the tick once. With no qualifying groups the mask is all false.
+
+Proximity alone can include a standoff or a rotation. To focus on moments near a kill, intersect the mask with an independently annotated time window, for example `crowded & near_kill[:, None]` with one Boolean per tick. Build the mask once from the references and reuse it across runs so that a missed detection never removes a difficult player from the evaluation.
+
 ### Was every fighter in the right place?
 
 If four of five fighters are located correctly, player coverage is 80% for that tick. A coach checking the spacing of all five players still lacks a complete view. Use `group_score` to count ticks where **every** eligible player is within 450 units of their own reference position.

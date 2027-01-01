@@ -13,7 +13,7 @@ def _mask(values):
     return array.astype(bool)
 
 
-def _outcomes(predicted, reference, eligible, radius):
+def _distance(radius):
     distance = np.asarray(radius)
     if (
         distance.ndim
@@ -22,6 +22,18 @@ def _outcomes(predicted, reference, eligible, radius):
         or distance < 0
     ):
         raise ValueError("The radius must be one finite nonnegative distance")
+    return distance
+
+
+def _teams(teams, champions):
+    side = np.asarray(teams)
+    if side.shape != (champions,) or not np.isin(side, ["blue", "red"]).all():
+        raise ValueError('teams must contain one "blue" or "red" label per champion')
+    return side
+
+
+def _outcomes(predicted, reference, eligible, radius):
+    radius = _distance(radius)
     xy, target = np.asarray(predicted, float), np.asarray(reference, float)
     mask = _mask(eligible)
     if xy.shape != target.shape or xy.shape != mask.shape + (2,) or mask.ndim != 2:
@@ -62,9 +74,7 @@ def score(predicted, reference, eligible, radius=450.0, *, alive=None, teams=Non
         swap_rate=float(swap.sum() / valid.sum()) if valid.any() else None,
     )
     if teams is not None:
-        side = np.asarray(teams)
-        if side.shape != (mask.shape[1],) or not np.isin(side, ["blue", "red"]).all():
-            raise ValueError('teams must contain one "blue" or "red" label per champion')
+        side = _teams(teams, mask.shape[1])
         same = side[:, None] == side[None, :]
         # A wrong position is outside the radius of its own champion.
         ally = (near & same).any(-1)
@@ -235,6 +245,38 @@ def movement_score(predicted, reference, eligible, *, tolerance=1):
         departure=compare(dep, ref_dep),
         arrival=compare(arr, ref_arr, cell == ref_cell),
     )
+
+
+def cluster_mask(reference, alive, teams, *, min_per_team=3, max_distance=2000.0):
+    """Select living champions in connected groups using only reference data.
+
+    At each tick, link living players at most max_distance units apart.
+    Select every member of each component with at least min_per_team on
+    both sides. Proximity alone cannot establish participation in combat.
+    The result is a [time, champion] mask, possibly all False.
+    """
+    xy = np.asarray(reference, float)
+    living = _mask(alive)
+    if living.ndim != 2 or xy.shape != living.shape + (2,):
+        raise ValueError("Check timestamp, champion and coordinate dimensions")
+    if not np.isfinite(xy[living]).all():
+        raise ValueError("Living champions require finite reference positions")
+    side = _teams(teams, living.shape[1])
+    minimum = np.asarray(min_per_team)
+    if minimum.ndim or minimum.dtype.kind not in "iu" or minimum < 1:
+        raise ValueError("min_per_team must be a positive integer")
+    distance = _distance(max_distance)
+
+    # A dead player may have no coordinates and cannot bridge two groups.
+    points = np.where(living[..., None], xy, 0.0)
+    links = np.linalg.norm(points[:, :, None] - points[:, None, :], axis=-1) <= distance
+    links &= living[:, :, None] & living[:, None, :]
+    # Transitive closure over the small roster, vectorized over time.
+    for i in range(living.shape[1]):
+        links |= links[:, :, i, None] & links[:, None, i, :]
+    blue = links[:, :, side == "blue"].sum(axis=-1)
+    red = links[:, :, side == "red"].sum(axis=-1)
+    return (blue >= minimum) & (red >= minimum)
 
 
 def group_score(predicted, reference, eligible, radius=450.0):
