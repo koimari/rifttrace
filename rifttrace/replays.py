@@ -137,7 +137,13 @@ def scan(
         else:
             visible |= matches
     flags = ~visible if missing else visible
-    return [(start + a / 10, min(end, start + b / 10)) for a, b in intervals(flags)]
+    # Match the tracker's millisecond clock. Adding fractional seconds can
+    # shift both ends of a half-open exclusion by one sample after JSON export.
+    start_ms = round(start * 1000)
+    return [
+        ((start_ms + a * 100) / 1000, min(end, (start_ms + b * 100) / 1000))
+        for a, b in intervals(flags)
+    ]
 
 
 def main(argv=None):

@@ -64,6 +64,30 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(replays.intervals(flags + [True]), [(0, 13), (17, 22)])
         self.assertEqual(replays.intervals([]), [])
 
+    def test_fractional_scan_matches_the_export_clock_at_both_boundaries(self):
+        def batches(path, roi, target_fps, start_s, end_s, **kwargs):
+            frames = [self.other] * 2 + [self.badge] * 9 + [self.other] * 2
+            if start_s == 2:
+                frames = [self.badge]
+            yield None, None, np.repeat(np.stack(frames)[..., None], 3, axis=3)
+
+        with (
+            patch.object(replays, "probe_video") as probe,
+            patch.object(replays, "iter_minimap_batches", side_effect=batches),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            probe.return_value = SimpleNamespace(width=64, height=64, duration_s=3)
+            replays.main([
+                "game.mp4", "--at", "2", "--roi", "0", "0", "32", "32",
+                "--start", "0.1", "--end", "1.4", "--json",
+            ])
+        span, = json.loads(out.getvalue())["intervals"]
+        # A caller applying the JSON directly must drop the first replay
+        # sample and keep the first live sample at the exclusive end.
+        times = (100 + np.arange(13) * 100) / 1000
+        covered = (times >= span["start_s"]) & (times < span["end_s"])
+        np.testing.assert_array_equal(np.flatnonzero(covered), np.arange(2, 11))
+
     def test_window_keeps_absolute_video_times_and_crosses_batches(self):
         def batches(path, roi, target_fps, start_s, end_s, **kwargs):
             if start_s == 12.0:
