@@ -8,11 +8,69 @@ from rifttrace.metrics import (
     departure_time_score,
     movement_score,
     paired_departure_interval,
+    trace_score,
 )
 
 
 def path(*xs):
     return [[x, 500] for x in xs]
+
+
+class TraceTests(unittest.TestCase):
+    def test_route_and_events_must_pass_together(self):
+        truth = [path(0, 450, 900), path(0, 600, 0), path(0, 100, 200)]
+        pred = [path(0, 449, 900), path(0, 1100, 0), path(0, 100, 200)]
+        report = trace_score(pred, truth, [1, 1, 1], confidence=[0.2, 0.4, 0.9])
+        self.assertEqual(report["route_correct"], 2)
+        self.assertEqual(report["timing_correct"], 2)
+        self.assertEqual(report["correct"], 1)
+        self.assertEqual(report["coverage"], 1 / 3)
+        self.assertAlmostEqual(report["mean_confidence"], 0.5)
+        self.assertAlmostEqual(report["returned_log_loss"], -np.log(0.8 * 0.6 * 0.9) / 3)
+        json.dumps(report, allow_nan=False)
+
+    def test_arrival_requires_exact_step_and_cell(self):
+        truth = [path(1000, 2973, 2973, 2973), path(1400, 1487, 1500, 1600)]
+        pred = [path(1000, 2974, 2974, 2974), path(1400, 1400, 1500, 1600)]
+        report = trace_score(pred, truth, [1, 1])
+        self.assertEqual(report["route_correct"], 2)
+        self.assertEqual(report["timing_correct"], 0)
+        self.assertEqual(report["correct"], 0)
+
+    def test_correct_absence_does_not_require_same_start_cell(self):
+        pred = [path(1487, 1487, 1487)]
+        truth = [path(1037, 1037, 1037)]
+        self.assertEqual(trace_score(pred, truth, [1])["correct"], 1)
+        self.assertEqual(trace_score([path(1400, 1487, 1487)], truth, [1])["correct"], 0)
+
+    def test_gaps_stay_in_denominator_and_exclusions_do_not(self):
+        truth = np.array([path(0, 0, 0), path(0, 0, 0), path(0, 0, np.nan)])
+        pred = truth.copy()
+        pred[0, 1] = np.nan
+        report = trace_score(pred, truth, [1, 1, 0], confidence=[np.nan, 0.5, np.nan])
+        self.assertEqual(report["eligible"], 2)
+        self.assertEqual(report["returned"], 1)
+        self.assertEqual(report["coverage"], 0.5)
+        self.assertEqual(report["returned_accuracy"], 1)
+        self.assertEqual(report["timing_correct"], 1)
+        self.assertAlmostEqual(report["returned_log_loss"], np.log(2))
+        self.assertTrue(np.isnan(pred[0, 1]).all())
+        empty = trace_score(pred, truth, [1, 0, 0], confidence=[np.nan] * 3)
+        self.assertEqual(empty["coverage"], 0)
+        self.assertIsNone(empty["returned_accuracy"])
+        self.assertIsNone(empty["mean_confidence"])
+        self.assertIsNone(empty["returned_log_loss"])
+
+    def test_rejects_incomplete_truth_and_invalid_returned_probabilities(self):
+        q = [path(0, 450, 0)]
+        for p in ([np.nan], [1.2], [-1], [True], ["0.5"], [[0.5]], []):
+            with self.subTest(p=p), self.assertRaises(ValueError):
+                trace_score(q, q, [1], confidence=p)
+        for ref in ([path(0, np.nan, 0)], [path(0, 14871, 0)], [path(0, 0)]):
+            with self.assertRaises(ValueError):
+                trace_score(ref, ref, [1])
+        with self.assertRaises(ValueError):
+            trace_score(q, q, [False])
 
 
 class DepartureTimeTests(unittest.TestCase):

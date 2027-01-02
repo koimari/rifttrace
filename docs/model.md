@@ -790,6 +790,32 @@ For each event, `precision` divides correct predictions by calls and `recall` di
 
 Leave gaps as NaNs. An incomplete prediction makes no calls and receives no credit for an absent event. It stays in `eligible`, and its reference events still count toward recall. Check `all_returned` for complete paths and `correct_absences` for complete paths that correctly predict no event.
 
+### Did the whole trace match?
+
+Use `trace_score` to check the path and event timing together. A player can stay within the position tolerance at every sample and still cross the departure threshold one step late.
+
+```python
+from rifttrace.metrics import trace_score
+
+reference = [
+    [[0, 500], [450, 500], [900, 500]],
+    [[0, 500], [100, 500], [200, 500]],
+]
+predicted = [
+    [[0, 500], [449, 500], [900, 500]],
+    [[0, 500], [100, 500], [200, 500]],
+]
+report = trace_score(predicted, reference, [True, True], confidence=[0.3, 0.8])
+assert report["route_correct"] == 2
+assert report["timing_correct"] == 1
+assert report["correct"] == 1
+assert report["coverage"] == 0.5
+```
+
+Use equally spaced samples with a start and at least two later positions. `route_correct` requires every position, including the start, to be within 450 units. `timing_correct` requires [departure and arrival](#when-did-the-player-move) at the exact reference steps and arrival in the correct cell. If an event never occurs, the prediction must also omit it. Only traces passing both checks contribute to `correct`.
+
+A gap anywhere in a prediction counts as a miss in `coverage`. Compare `returned` with `eligible` before interpreting `returned_accuracy`. The optional confidence is one probability per trace that **all** checks pass. A final position alone can be right even when the trace fails. Use NaN for missing predictions. `mean_confidence` and `returned_log_loss` (nats) cover complete predictions only.
+
 ### How likely was the right destination at the right time?
 
 Use `arrival_score` when a forecast assigns probabilities to several possible destinations and arrival times. A five-second forecast sampled once per second has **401 outcomes**. The player can enter any of 100 cells at seconds 1 through 4, or make no confirmed arrival. The last sample can confirm entry at second 4.

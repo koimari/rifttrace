@@ -720,17 +720,7 @@ def _event_score(probability, mask, width, fallback, observed, hit_key):
     )
 
 
-def movement_score(predicted, reference, eligible, *, tolerance=1):
-    """Compare departure and arrival on aligned [route, step, 2] paths.
-
-    Include the start at step zero. Departure is the first sample at least
-    450 units from that path's start. Arrival is the first sample in a new
-    10-by-10 map cell occupied for two consecutive samples. An arrival hit
-    requires the correct cell. Both times allow an error of tolerance steps.
-    An incomplete prediction misses all reference events on its route.
-    """
-    if isinstance(tolerance, bool) or not isinstance(tolerance, (int, np.integer)) or tolerance < 0:
-        raise ValueError("Use a nonnegative integer tolerance in steps")
+def _movement_paths(predicted, reference, eligible):
     xy = np.asarray(predicted, float)
     target = np.asarray(reference, float)
     mask = _mask(eligible)
@@ -747,6 +737,55 @@ def movement_score(predicted, reference, eligible, *, tolerance=1):
     for paths in (xy, target):
         if ((paths < 0) | (paths > 14870)).any():
             raise ValueError("Use map coordinates from 0 through 14870")
+    return xy, target, mask, returned
+
+
+def trace_score(predicted, reference, eligible, *, confidence=None):
+    """Score one complete path and its exact movement events together.
+
+    Use aligned [route, step, 2] paths with the start and at least two
+    subsequent samples. Every location must be within 450 units. Departure
+    and arrival must match exactly as in movement_score with tolerance=0,
+    including the arrival cell when present. Correct absences count.
+    Confidence is the probability of passing all checks on the same route.
+    """
+    xy, target, mask, returned = _movement_paths(predicted, reference, eligible)
+    route = returned & (np.linalg.norm(xy - target, axis=-1) <= 450).all(axis=1)
+    dep, arr, cell = _movement_events(xy)
+    ref_dep, ref_arr, ref_cell = _movement_events(target)
+    timing = returned & (dep == ref_dep) & (arr == ref_arr) & ((arr == 0) | (cell == ref_cell))
+    hit = route & timing
+    total = int(returned.sum())
+    correct = int(hit.sum())
+    mean = loss = None
+    if confidence is not None:
+        values = np.asarray(confidence)
+        if values.shape != mask.shape or values.dtype.kind not in "iuf":
+            raise ValueError("Supply one numeric confidence per trace")
+        p = _probabilities(values[mask], returned)
+        if total:
+            mean = float(p.mean())
+            loss = _binary_log_loss(p, hit[returned])
+    return dict(
+        eligible=len(target), returned=total, route_correct=int(route.sum()),
+        timing_correct=int(timing.sum()), correct=correct, coverage=correct / len(target),
+        returned_accuracy=correct / total if total else None,
+        mean_confidence=mean, returned_log_loss=loss,
+    )
+
+
+def movement_score(predicted, reference, eligible, *, tolerance=1):
+    """Compare departure and arrival on aligned [route, step, 2] paths.
+
+    Include the start at step zero. Departure is the first sample at least
+    450 units from that path's start. Arrival is the first sample in a new
+    10-by-10 map cell occupied for two consecutive samples. An arrival hit
+    requires the correct cell. Both times allow an error of tolerance steps.
+    An incomplete prediction misses all reference events on its route.
+    """
+    if isinstance(tolerance, bool) or not isinstance(tolerance, (int, np.integer)) or tolerance < 0:
+        raise ValueError("Use a nonnegative integer tolerance in steps")
+    xy, target, _, returned = _movement_paths(predicted, reference, eligible)
 
     dep, arr, cell = _movement_events(xy)
     ref_dep, ref_arr, ref_cell = _movement_events(target)
