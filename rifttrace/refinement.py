@@ -9,6 +9,7 @@ All adjustments stop at cuts and preserve source and confidence fields.
 import numpy as np
 
 from .recovery import confidence
+from .tracking import _finite_peaks
 
 _DETECTED = 1
 _INTERPOLATED = 2
@@ -47,7 +48,7 @@ def refine_gaps(xy, kind, scores, peaks, frames):
         # Use the precision of exported coordinates and reliability bands.
         coords = xy[segment].astype(np.float32)
         trust = confidence(src, scores[segment].astype(np.float32))
-        raw = peaks[:, segment]
+        raw = _finite_peaks(peaks[:, segment])
         points = np.moveaxis(raw[6:8], 0, -1) * _UNITS_PER_PERCENT
         curve = _curve(coords, src, trust)
         corrected = _supported(curve, src, raw, points)

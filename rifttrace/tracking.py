@@ -8,6 +8,15 @@ RED_INDICES = tuple(range(5, 10))
 BLUE_FOUNTAIN, RED_FOUNTAIN = (6.0, 6.0), (94.0, 94.0)
 
 
+def _finite_peaks(peaks):
+    """Remove a malformed proposal from all channels without changing the input."""
+    valid = np.isfinite(peaks).all(axis=0)
+    if valid.all():
+        return peaks
+    # A zero detection score excludes the proposal from tracking and refinement.
+    return np.where(valid[None], peaks, 0)
+
+
 def _dist(a: tuple[float, float], b: tuple[float, float]) -> float:
     return math.hypot(a[0] - b[0], a[1] - b[1])
 
@@ -32,6 +41,7 @@ class Cand:
     reid_sim: float = 0.0
     reid_margin: float = 0.0
     fused_logit: float = 0.0
+    peak_index: int = -1
 
 
 def viterbi_track_scaled(

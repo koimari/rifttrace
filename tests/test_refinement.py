@@ -73,6 +73,12 @@ class RefinementTests(unittest.TestCase):
         self.peaks[0, 11:] = 0
         np.testing.assert_array_equal(self.refine(), self.xy)
 
+    def test_invalid_evidence_cannot_redirect_an_interpolation(self):
+        self.peaks[3, :, 0, 0] = np.inf
+        original = self.peaks.copy()
+        np.testing.assert_array_equal(self.refine(), self.xy)
+        np.testing.assert_equal(self.peaks, original)
+
     def test_dynamic_program_skips_jump_and_duplicate_time(self):
         frames = np.array([0, 5, 5, 10])
         xy = np.array([[0, 0], [1000, 0], [250, 0], [500, 0]])

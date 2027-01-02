@@ -49,6 +49,61 @@ class EngineTests(unittest.TestCase):
         )
         self.assertEqual(states[:2], [[0], [-1]])
 
+    def test_filtered_peak_keeps_its_original_coordinates_and_score(self):
+        peaks = np.zeros((8, 1, 10, 4), dtype=np.float32)
+        peaks[0, 0, 0] = [0.03, 0.7, 0.02, 0.6]
+        peaks[3, 0, 0] = [0.01, 0.4, 0.02, 0.9]
+        peaks[6:8, 0, 0, 3] = [42, 68]
+        xy, quality = track(peaks, [0])
+        np.testing.assert_allclose(xy[0, 0], np.array([42, 68]) * 148.7)
+        self.assertAlmostEqual(quality[0, 0], 0.9)
+
+    def test_invalid_peak_cannot_hide_valid_alternative_or_claim_position(self):
+        peaks = np.zeros((8, 1, 10, 4), dtype=np.float32)
+        peaks[0, 0, :2, 0] = 0.95
+        peaks[3, 0, :2, 0] = 0.98
+        peaks[0, 0, 0, 1] = 0.8
+        peaks[3, 0, 0, 1] = 0.75
+        peaks[6:8, 0, 0, 1] = [50, 25]
+        for channel in range(8):
+            with self.subTest(channel=channel):
+                broken = peaks.copy()
+                broken[channel, 0, 0, 0] = np.nan
+                broken[channel, 0, 1, 0] = np.inf
+                original = broken.copy()
+                xy, quality = track(broken, [7])
+                np.testing.assert_allclose(xy[0, 0], np.array([50, 25]) * 148.7)
+                self.assertEqual(quality[0, 0], 0.75)
+                self.assertTrue(np.isnan(xy[0, 1]).all())
+                self.assertEqual(quality[0, 1], 0)
+                np.testing.assert_equal(broken, original)
+
+    def test_reassigned_track_uses_the_alternative_peak_after_filtering(self):
+        peaks = np.zeros((8, 1, 10, 4), dtype=np.float32)
+        # Two teammates claim the same icon. Only the second has an alternative.
+        peaks[0, 0, :2, 0] = [0.99, 0.7]
+        peaks[3, 0, :2, 0] = [0.99, 0.7]
+        peaks[6:8, 0, :2, 0] = 30
+        peaks[0, 0, 1, 2] = 0.5
+        peaks[3, 0, 1, 2] = 0.45
+        peaks[6:8, 0, 1, 2] = [50, 60]
+        xy, quality = track(peaks, [1])
+        np.testing.assert_allclose(xy[0, :2], np.array([[30, 30], [50, 60]]) * 148.7)
+        np.testing.assert_allclose(quality[0, :2], [0.99, 0.45])
+
+    def test_sorted_peaks_match_the_same_candidates_with_rejected_slots(self):
+        rng = np.random.default_rng(567)
+        peaks = rng.random((8, 16, 10, 4), dtype=np.float32)
+        peaks[0] = [0.9, 0.6, 0.04, 0.01]
+        peaks[6:8] *= 100
+        frames = [*range(8), *range(30, 38)]
+        expected = track(peaks, frames)
+        self.assertTrue(np.isfinite(expected[0]).any())
+        for order in ([2, 0, 3, 1], [2, 3, 0, 1], [0, 3, 1, 2]):
+            actual = track(peaks[..., order], frames)
+            for result, control in zip(actual, expected, strict=True):
+                np.testing.assert_equal(result, control)
+
     def test_misses_and_wrong_identity(self):
         gt = np.array([[[0, 0], [1000, 0], [2000, 0]]])
         pred = np.array([[[450, 0], [np.nan, np.nan], [1000, 0]]])

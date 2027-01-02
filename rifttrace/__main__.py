@@ -18,7 +18,7 @@ from .fast_decode import probe_video
 from .model import load_checkpoint_v4
 from .recovery import confidence, recover
 from .refinement import refine_gaps
-from .tracking import resolve_exclusive_ownership, viterbi_track_scaled
+from .tracking import _finite_peaks, resolve_exclusive_ownership, viterbi_track_scaled
 
 
 def roster(path, icons):
@@ -41,6 +41,7 @@ def roster(path, icons):
 
 
 def track(peaks, fis):
+    peaks = _finite_peaks(peaks)
     pred = _chunk_tensors_to_cands(*peaks, min_cand_conf=0.08)
     rows = [list(col) for col in zip(*pred)]
     states = [viterbi_track_scaled(k, fis, c, fps=10) for k, c in enumerate(rows)]
@@ -49,8 +50,13 @@ def track(peaks, fis):
     i, k = np.where(state >= 0)
     xy = np.full((*state.shape, 2), np.nan)
     score = np.zeros(state.shape)
-    xy[i, k] = peaks[6:8, i, k, state[i, k]].T * 148.7
-    score[i, k] = peaks[3, i, k, state[i, k]]
+    # States index filtered candidates. A rejected peak can precede the winner.
+    slots = np.fromiter(
+        (pred[t][champ][choice].peak_index for t, champ, choice in zip(i, k, state[i, k])),
+        dtype=np.intp, count=len(i),
+    )
+    xy[i, k] = peaks[6:8, i, k, slots].T * 148.7
+    score[i, k] = peaks[3, i, k, slots]
     return xy, score
 
 

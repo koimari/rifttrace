@@ -62,6 +62,7 @@ def _chunk_tensors_to_cands(
                         reid_sim=float(reid_sim[b, k, m]),
                         reid_margin=float(reid_margin[b, k, m]),
                         fused_logit=_logit(float(fused[b, k, m])),
+                        peak_index=m,
                     )
                 )
             per_champ.append(cands)
