@@ -587,6 +587,27 @@ The `moving` group ends at least 450 units from its reference start. A player wh
 
 A forecast succeeds within 450 units of the correct endpoint. Missing forecasts count against coverage. Only returned points enter `returned_accuracy`, `mean_confidence` and `returned_log_loss` (natural logs). Omit confidence if your model only gives coordinates. Empty groups return `None`. Use the reference displacement for evaluation only, after saving predictions.
 
+### Did the forecast get both the movement and the destination right?
+
+A predicted point can be close enough to count as a hit even when the model predicts the player will stay near the start. To check both decisions, supply your model's probability of finishing at least 450 units from the start. Use the same three routes as above.
+
+```python
+report = endpoint_score(
+    predicted, reference, [True] * 3, movement_probability=[0.3, 0.9, 0.1]
+)
+movers = report["moving"]
+print(movers["correct"])                   # 1 correct location
+print(movers["movement"]["correct"])       # 1 correct movement call
+print(movers["movement"]["both_correct"])  # 0 were correct on the same route
+print(report["movement"]["both_coverage"]) # 1/3 overall
+```
+
+The first mover has a good endpoint but a movement probability below 0.5. The second has a correct movement call and no endpoint. Only the player who stayed close to the start passes both checks.
+
+The optional `movement` section appears overall and in each nonempty group. A probability of 0.5 or higher predicts a move. Use NaN for a missing call. Movement `accuracy` and `both_coverage` include all eligible routes in the group. `both_returned` counts routes with a movement call and a position. Movement `returned_log_loss` scores every issued movement probability in nats, even when the location is missing. The separate `confidence` argument still refers to endpoint hits.
+
+With `ranked_endpoint_score`, give one movement probability per route. It stays fixed as the number of endpoint options increases.
+
 ### Does a second endpoint help?
 
 Use `ranked_endpoint_score` to compare an ordered list of destinations for the same player and time. You need only the start and end reference positions. Use `ranked_route_score` instead when every intermediate point must also match.

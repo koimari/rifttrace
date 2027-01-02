@@ -56,6 +56,48 @@ class RankedEndpointTests(unittest.TestCase):
 
 
 class EndpointTests(unittest.TestCase):
+    def test_correct_location_and_movement_must_coincide(self):
+        paths = [[[0, 0], [np.nan, np.nan], [450, 0]]] * 4
+        paths.append([[0, 0], [800, 0], [0, 0]])
+        xy = [[0, 0], [451, 0], [np.nan, np.nan], [450, 0], [0, 0]]
+        report = endpoint_score(xy, paths, [1] * 5, movement_probability=[0.5, 0.2, 0.8, np.nan, 0])
+        self.assertEqual(report["correct"], 4)
+        self.assertIsNone(report["returned_log_loss"])
+        moves = report["moving"]["movement"]
+        self.assertEqual(moves["returned"], 3)
+        self.assertEqual(moves["correct"], 2)
+        self.assertEqual(moves["accuracy"], 0.5)
+        self.assertAlmostEqual(moves["returned_log_loss"], -np.log(0.5 * 0.2 * 0.8) / 3)
+        self.assertEqual(moves["both_returned"], 2)
+        self.assertEqual(moves["both_correct"], 1)
+        self.assertEqual(moves["both_coverage"], 0.25)
+        self.assertEqual(report["near_start"]["movement"]["both_correct"], 1)
+        self.assertEqual(report["movement"]["both_coverage"], 2 / 5)
+        json.dumps(report, allow_nan=False)
+
+    def test_movement_call_is_fixed_across_endpoint_budgets(self):
+        paths = [[[0, 0], [600, 0]], [[0, 0], [0, 0]]]
+        xy = [[[0, 0], [600, 0]], [[0, 0], [0, 0]]]
+        rows = ranked_endpoint_score(
+            xy, paths, [1, 1], confidence=[[0.1, 0.5], [1, 1]], movement_probability=[0.8, 0.7]
+        )["by_budget"]
+        self.assertEqual([r["movement"]["both_correct"] for r in rows], [0, 1])
+        self.assertEqual([r["movement"]["correct"] for r in rows], [1, 1])
+        self.assertAlmostEqual(rows[1]["returned_log_loss"], -np.log(0.5) / 2)
+        self.assertAlmostEqual(rows[1]["movement"]["returned_log_loss"], -np.log(0.8 * 0.3) / 2)
+
+    def test_optional_movement_scores_respect_eligibility(self):
+        paths = [[[0, 0], [0, 0]]] * 2
+        args = ([[0, 0], [0, 0]], paths, [1, 0])
+        self.assertNotIn("movement", endpoint_score(*args))
+        r = endpoint_score(*args, movement_probability=[np.nan, -1])
+        self.assertIsNone(r["moving"])
+        self.assertEqual(r["movement"]["both_coverage"], 0)
+        self.assertIsNone(r["movement"]["returned_log_loss"])
+        for p in (0.5, [0], [[0], [0]], ["0", "1"], [np.inf, 0], [-0.01, 1], [1.01, 0]):
+            with self.assertRaises(ValueError):
+                endpoint_score(*args, movement_probability=p)
+
     def test_exact_boundary_is_a_move_and_a_correct_forecast(self):
         paths = [[[0, 0], [270, 360]], [[0, 0], [0, 600]], [[0, 0], [0, 449]]]
         predictions = [[0, 0], [np.nan, np.nan], [900, 449]]

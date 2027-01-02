@@ -256,7 +256,7 @@ def _block_interval(mask, tick_change, blocks, seed, statistic):
     return result
 
 
-def endpoint_score(predicted, reference, eligible, *, confidence=None):
+def endpoint_score(predicted, reference, eligible, *, confidence=None, movement_probability=None):
     """Score one fixed-horizon endpoint per champion and split by displacement.
 
     Predictions have shape [route, 2]. Reference paths have shape [route,
@@ -264,6 +264,8 @@ def endpoint_score(predicted, reference, eligible, *, confidence=None):
     Each eligible route counts once, including missing predictions.
     A move has net displacement >= 450. A hit has endpoint error <= 450.
     Optional confidence is one probability of a hit per route.
+    Supply movement_probability separately for net displacement >= 450.
+    A probability >= 0.5 predicts a move. NaN means no movement forecast.
     """
     xy = np.asarray(predicted, float)
     if xy.ndim != 2:
@@ -274,13 +276,17 @@ def endpoint_score(predicted, reference, eligible, *, confidence=None):
         if p.shape != (len(xy),):
             raise ValueError("Supply one confidence per route")
         p = p[:, None]
-    result = ranked_endpoint_score(xy[:, None], reference, eligible, confidence=p)
+    result = ranked_endpoint_score(
+        xy[:, None], reference, eligible, confidence=p, movement_probability=movement_probability
+    )
     row = result["by_budget"][0]
     del row["options"]
     return row
 
 
-def ranked_endpoint_score(predicted, reference, eligible, *, confidence=None):
+def ranked_endpoint_score(
+    predicted, reference, eligible, *, confidence=None, movement_probability=None,
+):
     """Score ordered endpoints shaped [route, option, 2] at each option count.
 
     Only the start and end of each reference path are required. Each route
@@ -288,6 +294,9 @@ def ranked_endpoint_score(predicted, reference, eligible, *, confidence=None):
     Optional confidence[route, k-1] is the probability that at least one
     of the first k positions hits. It must be nondecreasing after the first
     return. Empty and duplicate options still consume a slot.
+    Optional movement_probability is a single forecast per route, fixed
+    across budgets. Both decisions must succeed on the same route for
+    movement["both_coverage"]. Missing calls stay in the denominator.
     """
     paths = np.asarray(reference, float)
     xy = np.asarray(predicted, float)
@@ -303,6 +312,14 @@ def ranked_endpoint_score(predicted, reference, eligible, *, confidence=None):
         raise ValueError("Select at least one route with finite start and end positions")
     moving = np.zeros_like(mask)
     moving[mask] = np.linalg.norm(end[mask] - start[mask], axis=-1) >= 450
+    motion = None
+    if movement_probability is not None:
+        values = np.asarray(movement_probability)
+        if values.shape != mask.shape or values.dtype.kind not in "iuf":
+            raise ValueError("Supply one numeric movement probability per route")
+        motion = values.astype(float)
+        if ((motion[mask] < 0) | (motion[mask] > 1)).any():
+            raise ValueError("Use movement probabilities in [0, 1] or NaN for a missing call")
     probs = None
     if confidence is not None:
         probs = np.asarray(confidence)
@@ -321,12 +338,12 @@ def ranked_endpoint_score(predicted, reference, eligible, *, confidence=None):
         returned |= valid
         if p is not None and not ((p[returned] >= 0) & (p[returned] <= 1)).all():
             raise ValueError("Returned positions require finite confidence in [0, 1]")
-        stats = _endpoint_report(mask, moving, returned, hit, p)
+        stats = _endpoint_report(mask, moving, returned, hit, p, motion)
         rows.append(dict(options=index + 1, **stats))
     return dict(eligible=int(mask.sum()), by_budget=rows)
 
 
-def _endpoint_report(mask, moving, returned, hit, p):
+def _endpoint_report(mask, moving, returned, hit, p, motion):
 
     def report(selected):
         count = int(selected.sum())
@@ -336,12 +353,24 @@ def _endpoint_report(mask, moving, returned, hit, p):
         total = int(calls.sum())
         correct = int(hit[selected].sum())
         scored = p is not None and total > 0
-        return dict(
+        result = dict(
             eligible=count, returned=total, correct=correct, coverage=correct / count,
             returned_accuracy=correct / total if total else None,
             mean_confidence=float(p[calls].mean()) if scored else None,
             returned_log_loss=_binary_log_loss(p[calls], hit[calls]) if scored else None,
         )
+        if motion is not None:
+            issued = selected & np.isfinite(motion)
+            right = issued & ((motion >= 0.5) == moving)
+            accurate = int(right.sum())
+            both = int((right & hit).sum())
+            result["movement"] = dict(
+                returned=int(issued.sum()), correct=accurate, accuracy=accurate / count,
+                returned_log_loss=_binary_log_loss(motion[issued], moving[issued]),
+                both_returned=int((issued & returned).sum()),
+                both_correct=both, both_coverage=both / count,
+            )
+        return result
 
     return dict(**report(mask), moving=report(mask & moving), near_start=report(mask & ~moving))
 
