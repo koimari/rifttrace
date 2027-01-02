@@ -149,7 +149,7 @@ For teamfight review, [find groups of nearby opponents](docs/model.md#finding-cr
 
 If a replay badge repeats, [scan for it from one example](docs/model.md#finding-repeated-replay-badges). You can reuse a badge from an earlier game with the same overlay using `--example-video`. Review the suggested times, then [mark confirmed intervals](docs/model.md#marking-known-replays) with `--exclude`. Those rows stay in the export with null coordinates and zero confidence. Recovery leaves the intervals empty.
 
-When replay graphics vary, [look for gaps in the live scoreboard](docs/model.md#finding-gaps-in-the-live-overlay) with `--live-at`. The scanner lists times to review, so you can check whether the minimap stayed live.
+When replay graphics vary, [look for gaps in the live scoreboard](docs/model.md#finding-gaps-in-the-live-overlay) with `--live-at`. If an animation can hide one team logo, [check both logos](docs/model.md#checking-two-scoreboard-symbols) with `--second-live-roi`. Review the suggested times to check whether the minimap stayed live.
 
 Add [`--review-dir review`](docs/model.md#reviewing-candidates-side-by-side) to either scan to save a JPEG per interval. Each image pairs video frames with a close-up of the overlay so you can spot transitions and split screens.
 

@@ -73,13 +73,19 @@ def intervals(flags):
     return spans
 
 
-def scan(video, box, times, start=0.0, end=None, *, example_video=None, missing=False):
+def scan(
+    video, box, times, start=0.0, end=None, *, example_video=None, missing=False,
+    second_live_box=None,
+):
     """Find intervals in video. Read times from example_video if supplied.
 
     Both recordings use the same overlay rectangle in source pixels.
     The scan window and returned intervals always refer to video.
     With missing=True, find sustained absences of all supplied live examples.
+    If second_live_box is given, either region can confirm the live overlay.
     """
+    if second_live_box is not None and not missing:
+        raise ValueError("A second live region requires missing=True.")
     video = Path(video).resolve()
     info = probe_video(video)
     source = video if example_video is None else Path(example_video).resolve()
@@ -89,32 +95,48 @@ def scan(video, box, times, start=0.0, end=None, *, example_video=None, missing=
         raise ValueError("Check the scan window against the video duration.")
     if not times or not all(0 <= t < example.duration_s for t in times):
         raise ValueError("Choose a time inside the example recording.")
-    x, y, w, h = box
-    if min(x, y) < 0 or min(w, h) < 8 or any(
-        x + w > frame.width or y + h > frame.height for frame in (info, example)
-    ):
-        raise ValueError("Badge or live overlay must fit in each frame and measure at least 8 by 8 pixels.")
-    roi = dict(x=x, y=y, w=w, h=h)
+    boxes = [box] if second_live_box is None else [box, second_live_box]
+    for x, y, w, h in boxes:
+        if min(x, y) < 0 or min(w, h) < 8 or any(
+            x + w > frame.width or y + h > frame.height for frame in (info, example)
+        ):
+            raise ValueError(
+                "Badge or live overlay must fit in each frame and measure at least 8 by 8 pixels."
+            )
 
-    def batches(path, lo, hi):
+    def batches(path, roi, lo, hi):
         for _, _, frames in iter_minimap_batches(
             path, roi, target_fps=10, start_s=lo, end_s=hi, out_size=32, threads=2
         ):
             yield np.stack([cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in frames])
 
-    examples = []
-    for t in times:
-        sample = list(batches(source, t, min(t + 0.3, example.duration_s)))
-        if not sample:
-            raise ValueError(f"No frame decoded at {t} seconds. Choose another example.")
-        examples.append(sample[0][0])
-    matcher = OverlayMatcher(np.stack(examples))
-    flags = []
-    for frames in batches(video, start, end):
-        matches = matcher.match(frames)
-        flags.extend((~matches if missing else matches).tolist())
-    if not flags or len(flags) < (end - start) * 10 - 2:
-        raise RuntimeError("Video ended before the requested scan finished.")
+    # Validate all templates before decoding the long scan window.
+    regions = []
+    for x, y, w, h in boxes:
+        roi = dict(x=x, y=y, w=w, h=h)
+        examples = []
+        for t in times:
+            sample = list(batches(source, roi, t, min(t + 0.3, example.duration_s)))
+            if not sample:
+                raise ValueError(f"No frame decoded at {t} seconds. Choose another example.")
+            examples.append(sample[0][0])
+        regions.append((roi, OverlayMatcher(np.stack(examples))))
+
+    # The decoder samples each region on the same 10 Hz clock. Combine raw
+    # matches before joining short gaps, independent of batch boundaries.
+    visible = None
+    for roi, matcher in regions:
+        parts = [matcher.match(frames) for frames in batches(video, roi, start, end)]
+        if not parts or sum(map(len, parts)) < (end - start) * 10 - 2:
+            raise RuntimeError("Video ended before the requested scan finished.")
+        matches = np.concatenate(parts)
+        if visible is None:
+            visible = matches
+        elif len(matches) != len(visible):
+            raise RuntimeError("Overlay scans differ in length. Check the recording and scan window.")
+        else:
+            visible |= matches
+    flags = ~visible if missing else visible
     return [(start + a / 10, min(end, start + b / 10)) for a, b in intervals(flags)]
 
 
@@ -148,6 +170,11 @@ def main(argv=None):
         metavar=("X", "Y", "W", "H"),
         help="Rectangle around the overlay in source pixels, measured from the top left.",
     )
+    parser.add_argument(
+        "--second-live-roi", type=int, nargs=4, metavar=("X", "Y", "W", "H"),
+        help="With --live-at, check another symbol at the same times. "
+             "Report a gap only when both symbols disappear.",
+    )
     parser.add_argument("--start", type=float, default=0)
     parser.add_argument("--end", type=float)
     parser.add_argument(
@@ -160,16 +187,20 @@ def main(argv=None):
              "Choose a new directory.",
     )
     args = parser.parse_args(argv)
+    if args.second_live_roi is not None and args.live_at is None:
+        parser.error("--second-live-roi requires --live-at.")
     if args.review_dir is not None and args.review_dir.exists():
         parser.error("Choose a new directory for --review-dir.")
     try:
         spans = scan(
             args.video, args.roi, args.at or args.live_at, args.start, args.end,
             example_video=args.example_video, missing=args.live_at is not None,
+            second_live_box=args.second_live_roi,
         )
         if args.review_dir is not None and spans:
             end = args.end if args.end is not None else probe_video(args.video).duration_s
-            write_reviews(args.video, args.roi, spans, args.review_dir, args.start, end)
+            options = {"second_box": args.second_live_roi} if args.second_live_roi else {}
+            write_reviews(args.video, args.roi, spans, args.review_dir, args.start, end, **options)
             print(f"Review images saved in {args.review_dir}", file=sys.stderr)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
@@ -180,6 +211,8 @@ def main(argv=None):
             "roi_xywh": args.roi,
             "intervals": [{"start_s": lo, "end_s": hi} for lo, hi in spans],
         }
+        if args.second_live_roi:
+            report["second_live_roi_xywh"] = args.second_live_roi
         print(json.dumps(report, indent=2, allow_nan=False))
         return
     if args.live_at is not None:

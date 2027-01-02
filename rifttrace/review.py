@@ -30,12 +30,15 @@ def _label(canvas, text, x, y, color=(235, 235, 235)):
     cv2.putText(canvas, text, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 1, cv2.LINE_AA)
 
 
-def _sheet(cap, box, samples, lo, hi):
+def _sheet(cap, box, samples, lo, hi, second_box=None):
     # One row per sample keeps even a very wide scoreboard crop readable.
-    x, y, w, h = box
-    sheet = np.full((60 + 280 * len(samples), 960, 3), (28, 24, 22), dtype=np.uint8)
+    boxes = [box] if second_box is None else [box, second_box]
+    width = 530 + 430 * len(boxes)
+    sheet = np.full((60 + 280 * len(samples), width, 3), (28, 24, 22), dtype=np.uint8)
     _label(sheet, f"Review   [{lo:.3f}, {hi:.3f}) s", 20, 37)
     _label(sheet, "Overlay crop", 530, 37)
+    if second_box is not None:
+        _label(sheet, "Second live crop", 960, 37)
     for row, (title, target) in enumerate(samples):
         if not cap.set(cv2.CAP_PROP_POS_MSEC, target * 1000):
             raise ValueError(f"Could not seek to {target:.3f} s for review.")
@@ -43,18 +46,20 @@ def _sheet(cap, box, samples, lo, hi):
         actual = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
         if not ok or frame is None or not np.isfinite(actual) or abs(actual - target) > 0.1:
             raise ValueError(f"Could not verify a review frame near {target:.3f} s.")
-        if y + h > frame.shape[0] or x + w > frame.shape[1]:
-            raise ValueError(f"Overlay crop falls outside the decoded frame at {actual:.3f} s.")
         top = 60 + 280 * row
         thumb = _fit(frame, 480, 270)
-        crop = _fit(frame[y : y + h, x : x + w], 400, 192)
         sheet[top : top + len(thumb), 20 : 20 + thumb.shape[1]] = thumb
         _label(sheet, f"{title}   {actual:.3f} s", 530, top + 34, (153, 222, 166))
-        sheet[top + 56 : top + 56 + len(crop), 530 : 530 + crop.shape[1]] = crop
+        for index, (x, y, w, h) in enumerate(boxes):
+            if y + h > frame.shape[0] or x + w > frame.shape[1]:
+                raise ValueError(f"Overlay crop falls outside the decoded frame at {actual:.3f} s.")
+            crop = _fit(frame[y : y + h, x : x + w], 400, 192)
+            left = 530 + index * 430
+            sheet[top + 56 : top + 56 + len(crop), left : left + crop.shape[1]] = crop
     return sheet
 
 
-def write_reviews(video, box, spans, folder, start, end):
+def write_reviews(video, box, spans, folder, start, end, *, second_box=None):
     """Write one JPEG per candidate, using only the scanned video as the source."""
     if not spans:
         return
@@ -64,7 +69,7 @@ def write_reviews(video, box, spans, folder, start, end):
     try:
         for index, (lo, hi) in enumerate(spans, 1):
             samples = list(_samples(start, end, lo, hi))
-            sheet = _sheet(cap, box, samples, lo, hi)
+            sheet = _sheet(cap, box, samples, lo, hi, second_box)
             ok, encoded = cv2.imencode(".jpg", sheet, [cv2.IMWRITE_JPEG_QUALITY, 92])
             if not ok:
                 raise ValueError(f"Could not encode review {index}.")

@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import cv2
 import numpy as np
 
 from rifttrace import replays
@@ -127,6 +128,41 @@ class ReplayTests(unittest.TestCase):
             missing = replays.scan(path, (8, 10, 32, 32), [0.8], missing=True)
             self.assertEqual(missing, [(0, 0.5), (1.2, 3.0), (4.2, 5.0)])
 
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
+    def test_two_live_regions_review_the_same_frames(self):
+        video = np.zeros((30, 64, 96), dtype=np.uint8)
+        video[:10, 8:40, 8:40] = self.badge
+        video[:20, 8:40, 56:88] = self.other
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "two.mkv"
+            reviews = Path(folder) / "reviews"
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-f", "rawvideo", "-s", "96x64", "-pix_fmt", "gray",
+                 "-r", "10", "-i", "-", "-c:v", "ffv1", str(path)],
+                input=video.tobytes(), check=True,
+            )
+            self.assertEqual(
+                replays.scan(path, (8, 8, 32, 32), [0.5], missing=True), [(1.0, 3.0)]
+            )
+            with (
+                contextlib.redirect_stdout(io.StringIO()) as out,
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                replays.main([
+                    str(path), "--live-at", "0.5", "--roi", "8", "8", "32", "32",
+                    "--second-live-roi", "56", "8", "32", "32", "--review-dir", str(reviews),
+                ])
+            self.assertEqual(out.getvalue().strip(), "2.0 3.0")
+            sheet = cv2.imdecode(
+                np.frombuffer((reviews / "review-0001.jpg").read_bytes(), np.uint8),
+                cv2.IMREAD_GRAYSCALE,
+            )
+            self.assertEqual(sheet.shape, (1180, 1390))
+            # Before the gap, only the right symbol remains. Both are gone at the start.
+            self.assertLess(sheet[120:300, 530:722].max(), 10)
+            self.assertGreater(sheet[120:300, 960:1152].max(), 150)
+            self.assertLess(sheet[400:580, 960:1152].max(), 10)
+
     def test_missing_live_overlay_accepts_any_design_across_batches(self):
         def batches(path, roi, target_fps, start_s, end_s, **kwargs):
             if start_s == 2:
@@ -164,6 +200,60 @@ class ReplayTests(unittest.TestCase):
         self.assertIn("review", err.getvalue().lower())
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             replays.main(argv + ["--at", "21"])
+
+    def test_two_live_regions_combine_before_interval_detection(self):
+        def batches(path, roi, target_fps, start_s, end_s, **kwargs):
+            left = roi["x"] == 0
+            symbol = self.badge if left else self.other
+            blank = np.zeros_like(symbol)
+            if start_s == 1:
+                parts = [[symbol]]
+            elif left:
+                # This region disappears first, then shows the wrong team's logo.
+                parts = [[blank] * 6, [self.other] * 4 + [symbol] * 5]
+            else:
+                parts = [[symbol] * 5, [blank] * 10]
+            for part in parts:
+                yield None, None, np.repeat(np.stack(part)[..., None], 3, axis=3)
+
+        with (
+            patch.object(replays, "probe_video") as probe,
+            patch.object(replays, "iter_minimap_batches", side_effect=batches),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            probe.return_value = SimpleNamespace(width=64, height=64, duration_s=40)
+            replays.main([
+                "game.mp4", "--live-at", "1", "--start", "10", "--end", "11.5",
+                "--roi", "0", "0", "32", "32", "--second-live-roi", "32", "0", "32", "32",
+                "--json",
+            ])
+        report = json.loads(out.getvalue())
+        self.assertEqual(report["roi_xywh"], [0, 0, 32, 32])
+        self.assertEqual(report["second_live_roi_xywh"], [32, 0, 32, 32])
+        self.assertEqual(report["intervals"], [{"start_s": 10.5, "end_s": 11.0}])
+        self.assertTrue(report["review_required"])
+
+    def test_second_region_requires_live_mode_and_matching_scan_lengths(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            replays.main([
+                "game.mp4", "--at", "1", "--roi", "0", "0", "32", "32",
+                "--second-live-roi", "32", "0", "32", "32",
+            ])
+
+        def batches(path, roi, target_fps, start_s, end_s, **kwargs):
+            length = 10 if roi["x"] == 0 else 9
+            yield None, None, np.broadcast_to(self.badge[..., None], (length, 32, 32, 3))
+
+        with (
+            patch.object(replays, "probe_video") as probe,
+            patch.object(replays, "iter_minimap_batches", side_effect=batches),
+        ):
+            probe.return_value = SimpleNamespace(width=64, height=64, duration_s=40)
+            args = ("game.mp4", (0, 0, 32, 32), [1], 2, 3)
+            with self.assertRaisesRegex(ValueError, "fit"):
+                replays.scan(*args, missing=True, second_live_box=(33, 0, 32, 32))
+            with self.assertRaisesRegex(RuntimeError, "length"):
+                replays.scan(*args, missing=True, second_live_box=(32, 0, 32, 32))
 
     def test_short_absences_do_not_create_a_long_gap(self):
         # Four-frame matches and absences are both too short to report.

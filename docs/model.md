@@ -58,6 +58,20 @@ Each output line contains two video times in seconds. For example, `207.1 227.8`
 
 Repeat `--live-at` for alternative live designs in the same spot. A frame must miss **all** examples to count toward a gap. The same half-second minimum and three-sample joining rule apply. You can use `--example-video` with this mode. Run `--at` separately to find replay badges. Only badge scans print suggested `--exclude` arguments.
 
+#### Checking two scoreboard symbols
+
+If an animation sometimes hides one team logo, use the other logo as a second check. Choose a time when both are visible. For example, to check two 32 × 32 symbols on opposite sides of a scoreboard, run
+
+```sh
+python -m rifttrace.replays game.mp4 --live-at 120 \
+  --roi 640 24 32 32 --second-live-roi 1248 24 32 32 \
+  --start 300 --end 420 --review-dir review
+```
+
+Each symbol is compared with its own examples. A sample counts toward a gap only when **both symbols are absent**. The scanner combines the two checks before applying the duration and joining rules. It reads the scan window once per rectangle. Choose symbols that disappear together during a replay. A persistent sponsor logo can hide a real gap.
+
+Review images show both crops from the same frame. With `--json`, the second rectangle appears in `second_live_roi_xywh`. This option works only with `--live-at`.
+
 ### Reviewing candidates side by side
 
 Use a new directory for each scan. This example saves one local image per gap in the live overlay.
