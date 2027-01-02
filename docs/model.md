@@ -622,6 +622,24 @@ The optional `movement` section appears overall and in each nonempty group. A pr
 
 With `ranked_endpoint_score`, give one movement probability per route. It stays fixed as the number of endpoint options increases.
 
+#### Comparing models that skip different routes
+
+Choose a single movement rate from separate development games at the same forecast horizon. Pass it as `movement_fallback` to either endpoint scorer. Keep it fixed across models, including when you compare movers or players who stayed near the start.
+
+```python
+report = endpoint_score(
+    predicted, reference, [True] * 3,
+    movement_probability=[0.3, 0.9, float("nan")],
+    movement_fallback=0.4,  # Example development rate
+)
+m = report["movement"]
+print(m["returned_log_loss"])  # Two issued calls
+print(m["log_loss"])           # All three routes, using 0.4 for the missing call
+print(m["baseline_log_loss"])  # All three routes, using 0.4 every time
+```
+
+Lower loss is better. All three scores use natural logs and floor the probability of the observed outcome at 1e-12. A missing call still scores zero for movement accuracy and joint accuracy, even when the fallback favors the right answer.
+
 ### Does a second endpoint help?
 
 Use `ranked_endpoint_score` to compare an ordered list of destinations for the same player and time. You need only the start and end reference positions. Use `ranked_route_score` instead when every intermediate point must also match.

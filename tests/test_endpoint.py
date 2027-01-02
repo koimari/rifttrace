@@ -56,6 +56,47 @@ class RankedEndpointTests(unittest.TestCase):
 
 
 class EndpointTests(unittest.TestCase):
+    def test_full_movement_loss_scores_missing_calls_without_awarding_hits(self):
+        paths = [
+            [[0, 0], [450, 0]], [[0, 0], [600, 0]],
+            [[0, 0], [900, 0]], [[0, 0], [200, 0]],
+        ]
+        xy = [[0, 0], [np.nan, np.nan], [900, 0], [200, 0]]
+        args = (xy, paths, [1, 1, 0, 1])
+        p = [np.nan, 0.8, -1, np.nan]
+        basic = endpoint_score(*args, movement_probability=p)
+        self.assertNotIn("log_loss", basic["movement"])
+        report = endpoint_score(*args, movement_probability=p, movement_fallback=0.25)
+        moves = report["movement"]
+        self.assertEqual(moves["fallback"], 0.25)
+        self.assertEqual(moves["returned"], 1)
+        self.assertEqual(moves["correct"], 1)
+        self.assertEqual(moves["both_correct"], 0)
+        self.assertAlmostEqual(moves["returned_log_loss"], -np.log(0.8))
+        self.assertAlmostEqual(moves["log_loss"], -np.log(0.25 * 0.8 * 0.75) / 3)
+        self.assertAlmostEqual(moves["baseline_log_loss"], -np.log(0.25**2 * 0.75) / 3)
+        self.assertAlmostEqual(report["moving"]["movement"]["log_loss"], -np.log(0.2) / 2)
+        stays = report["near_start"]["movement"]
+        self.assertIsNone(stays["returned_log_loss"])
+        self.assertAlmostEqual(stays["log_loss"], -np.log(0.75))
+        json.dumps(report, allow_nan=False)
+
+    def test_movement_fallback_is_shared_across_budgets_and_respects_the_floor(self):
+        paths = [[[0, 0], [500, 0]]]
+        rows = ranked_endpoint_score(
+            [[[0, 0], [500, 0]]], paths, [1], movement_probability=[np.nan], movement_fallback=0
+        )["by_budget"]
+        self.assertEqual(rows[0]["movement"], rows[1]["movement"])
+        self.assertAlmostEqual(rows[0]["movement"]["log_loss"], -np.log(1e-12))
+
+    def test_movement_fallback_requires_probabilities_and_a_valid_prior(self):
+        args = ([[0, 0]], [[[0, 0], [500, 0]]], [1])
+        with self.assertRaises(ValueError):
+            endpoint_score(*args, movement_fallback=0.4)
+        for p in (True, "0.5", np.nan, -0.1, np.inf, 1.1, [0.5]):
+            with self.subTest(p=p), self.assertRaises(ValueError):
+                endpoint_score(*args, movement_probability=[0.7], movement_fallback=p)
+
     def test_correct_location_and_movement_must_coincide(self):
         paths = [[[0, 0], [np.nan, np.nan], [450, 0]]] * 4
         paths.append([[0, 0], [800, 0], [0, 0]])

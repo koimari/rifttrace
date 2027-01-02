@@ -256,7 +256,10 @@ def _block_interval(mask, tick_change, blocks, seed, statistic):
     return result
 
 
-def endpoint_score(predicted, reference, eligible, *, confidence=None, movement_probability=None):
+def endpoint_score(
+    predicted, reference, eligible, *, confidence=None, movement_probability=None,
+    movement_fallback=None,
+):
     """Score one fixed-horizon endpoint per champion and split by displacement.
 
     Predictions have shape [route, 2]. Reference paths have shape [route,
@@ -266,6 +269,8 @@ def endpoint_score(predicted, reference, eligible, *, confidence=None, movement_
     Optional confidence is one probability of a hit per route.
     Supply movement_probability separately for net displacement >= 450.
     A probability >= 0.5 predicts a move. NaN means no movement forecast.
+    Pass a fixed movement_fallback to score all eligible routes in nats.
+    Missing calls use that probability only for loss and never earn hits.
     """
     xy = np.asarray(predicted, float)
     if xy.ndim != 2:
@@ -277,7 +282,8 @@ def endpoint_score(predicted, reference, eligible, *, confidence=None, movement_
             raise ValueError("Supply one confidence per route")
         p = p[:, None]
     result = ranked_endpoint_score(
-        xy[:, None], reference, eligible, confidence=p, movement_probability=movement_probability
+        xy[:, None], reference, eligible, confidence=p, movement_probability=movement_probability,
+        movement_fallback=movement_fallback,
     )
     row = result["by_budget"][0]
     del row["options"]
@@ -286,6 +292,7 @@ def endpoint_score(predicted, reference, eligible, *, confidence=None, movement_
 
 def ranked_endpoint_score(
     predicted, reference, eligible, *, confidence=None, movement_probability=None,
+    movement_fallback=None,
 ):
     """Score ordered endpoints shaped [route, option, 2] at each option count.
 
@@ -297,6 +304,8 @@ def ranked_endpoint_score(
     Optional movement_probability is a single forecast per route, fixed
     across budgets. Both decisions must succeed on the same route for
     movement["both_coverage"]. Missing calls stay in the denominator.
+    With movement_fallback, movement["log_loss"] fills missing calls with
+    this same prior at every budget. baseline_log_loss uses it on every route.
     """
     paths = np.asarray(reference, float)
     xy = np.asarray(predicted, float)
@@ -313,6 +322,10 @@ def ranked_endpoint_score(
     moving = np.zeros_like(mask)
     moving[mask] = np.linalg.norm(end[mask] - start[mask], axis=-1) >= 450
     motion = None
+    if movement_fallback is not None:
+        if movement_probability is None:
+            raise ValueError("Supply movement_probability when using movement_fallback")
+        movement_fallback = _fallback_probability(movement_fallback)
     if movement_probability is not None:
         values = np.asarray(movement_probability)
         if values.shape != mask.shape or values.dtype.kind not in "iuf":
@@ -338,12 +351,12 @@ def ranked_endpoint_score(
         returned |= valid
         if p is not None and not ((p[returned] >= 0) & (p[returned] <= 1)).all():
             raise ValueError("Returned positions require finite confidence in [0, 1]")
-        stats = _endpoint_report(mask, moving, returned, hit, p, motion)
+        stats = _endpoint_report(mask, moving, returned, hit, p, motion, movement_fallback)
         rows.append(dict(options=index + 1, **stats))
     return dict(eligible=int(mask.sum()), by_budget=rows)
 
 
-def _endpoint_report(mask, moving, returned, hit, p, motion):
+def _endpoint_report(mask, moving, returned, hit, p, motion, fallback):
 
     def report(selected):
         count = int(selected.sum())
@@ -370,6 +383,15 @@ def _endpoint_report(mask, moving, returned, hit, p, motion):
                 both_returned=int((issued & returned).sum()),
                 both_correct=both, both_coverage=both / count,
             )
+            if fallback is not None:
+                target = moving[selected]
+                baseline = np.broadcast_to(fallback, target.shape)
+                filled = np.where(issued[selected], motion[selected], fallback)
+                result["movement"].update(
+                    fallback=fallback,
+                    log_loss=_binary_log_loss(filled, target),
+                    baseline_log_loss=_binary_log_loss(baseline, target),
+                )
         return result
 
     return dict(**report(mask), moving=report(mask & moving), near_start=report(mask & ~moving))
@@ -480,6 +502,13 @@ def _departure_ranking(p, event):
     return result
 
 
+def _fallback_probability(fallback):
+    prior = np.asarray(fallback)
+    if prior.ndim or prior.dtype.kind not in "iuf" or not 0 <= prior <= 1:
+        raise ValueError("Use one fallback probability in [0, 1]")
+    return float(prior)
+
+
 def _departure_targets(reference, eligible, fallback):
     target = np.asarray(reference, float)
     mask = _mask(eligible)
@@ -491,10 +520,7 @@ def _departure_targets(reference, eligible, fallback):
     target = target[mask]
     if not len(target) or not ((target >= 0) & (target <= 14870)).all():
         raise ValueError("Select complete reference paths in the range 0 through 14870")
-    prior = np.asarray(fallback)
-    if prior.ndim or prior.dtype.kind not in "iuf" or not 0 <= prior <= 1:
-        raise ValueError("Use one fallback probability in [0, 1]")
-    return mask, _departure_steps(target) > 0, float(prior)
+    return mask, _departure_steps(target) > 0, _fallback_probability(fallback)
 
 
 def _departure_calls(probability, mask):
