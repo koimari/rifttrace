@@ -555,6 +555,17 @@ Stack one champion and time window per row. The axes are **route, step, coordina
 
 `all_returned` counts routes with finite predictions at every step. `all_correct` counts those within the radius throughout. In `by_step`, each entry gives the number returned and correct at that step, plus `correct_through`, the number correct from the first step through that step. A later match cannot erase an earlier miss. This score measures agreement at the supplied times. It cannot verify movement between samples.
 
+To check confidence, pass one probability per route. It should measure the chance of matching **every** sampled position. A model can be confident about each endpoint and still be uncertain about the turn between them.
+
+```python
+report = route_score(predicted, reference, [True, True], confidence=[0.8, 0.4])
+print(report["returned_accuracy"])           # 0.5
+print(round(report["mean_confidence"], 2))    # 0.6
+print(round(report["returned_log_loss"], 3))  # 0.367
+```
+
+These three fields describe complete predictions. They are `None` when no complete route was returned. Check `coverage` alongside them because missing paths still count as misses there. Log loss uses natural logarithms and lower values are better.
+
 ### Comparing several possible routes
 
 Suppose a forecast offers two paths through the river. One gets the turn right and the other gets the destination right. A successful forecast needs a **single path** that matches every sampled step.
@@ -577,6 +588,16 @@ print([row["correct"] for row in report["by_budget"]])  # [0, 0, 1]
 Supply paths in forecast order with axes **route, option, step, coordinate**. Fix their order before checking the reference. The reference and eligibility flags are the same as for `route_score`. Leave a missing option in place as NaNs. Missing and duplicate options each consume a slot.
 
 At each option count, `returned` counts starts with at least one complete path and `correct` counts starts with at least one successful path. Each start counts once. Compare `coverage` at equal numbers of options and on identical starts. Only the first row measures the first choice. Later rows give an upper bound if you could always choose the best of those options. This helper evaluates forecasts you supply. RiftTrace currently reconstructs recorded movement.
+
+To score confidence in a set of paths, give the probability that **at least one** of the first *k* paths succeeds. The example below assigns 25% to the first path, 40% to either of the first two and 70% to any of the three.
+
+```python
+report = ranked_route_score(options, reference, [True], confidence=[[0.25, 0.40, 0.70]])
+print([round(row["returned_log_loss"], 3) for row in report["by_budget"]])
+# [0.288, 0.511, 0.357]
+```
+
+Use one row per start and one column per option count. Confidence must stay level or increase once a complete path is available. Similar paths can succeed together, so adding their individual probabilities can overstate the chance of a match. Compare confidence and accuracy at the same option count.
 
 ### How well do forecasts follow moving players?
 

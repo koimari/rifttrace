@@ -159,7 +159,7 @@ To check movement between two points, [score the whole route](docs/model.md#did-
 
 ## Research
 
-RiftTrace currently reconstructs past movement. If you’re testing a forecast model, use only information available at prediction time. You can [check accuracy on moving players](docs/model.md#how-well-do-forecasts-follow-moving-players), [score the probability of leaving an area](docs/model.md#will-the-player-leave-this-area) or [compare ranked routes](docs/model.md#comparing-several-possible-routes).
+RiftTrace currently reconstructs past movement. If you’re testing a forecast model, use only information available at prediction time. You can [check accuracy on moving players](docs/model.md#how-well-do-forecasts-follow-moving-players), [score the probability of leaving an area](docs/model.md#will-the-player-leave-this-area) or [compare ranked routes and their confidence](docs/model.md#comparing-several-possible-routes).
 
 ## License
 

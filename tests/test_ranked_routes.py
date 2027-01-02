@@ -9,6 +9,49 @@ from rifttrace.metrics import ranked_route_score, route_score
 
 
 class RankedRouteTests(unittest.TestCase):
+    def test_confidence_is_for_a_complete_route_at_each_budget(self):
+        target = np.zeros((4, 2, 2))
+        paths = np.zeros((4, 2, 2, 2))
+        paths[0, 0, 1] = 500
+        paths[0, 1, 0] = 500  # No one option gets both steps right.
+        paths[1, 0, 0] = np.nan
+        paths[2] = np.nan
+        mask = [1, 1, 1, 0]
+        p = [[0.2, 0.4], [np.nan, 0.8], [np.nan, np.nan], [2, -1]]
+        result = ranked_route_score(paths, target, mask, confidence=p)
+        first, second = result["by_budget"]
+        self.assertEqual(first["returned"], 1)
+        self.assertEqual(first["returned_accuracy"], 0)
+        self.assertAlmostEqual(first["returned_log_loss"], -np.log(0.8))
+        self.assertEqual(second["coverage"], 1 / 3)
+        self.assertEqual(second["returned_accuracy"], 0.5)
+        self.assertAlmostEqual(second["mean_confidence"], 0.6)
+        self.assertAlmostEqual(second["returned_log_loss"], -np.log(0.6 * 0.8) / 2)
+        single = route_score(paths[:, 0], target, mask, confidence=np.array(p)[:, 0])
+        for key in ("mean_confidence", "returned_accuracy", "returned_log_loss"):
+            self.assertEqual(first[key], single[key])
+        json.dumps(result, allow_nan=False)
+
+    def test_no_complete_route_has_no_returned_loss(self):
+        paths = np.full((1, 1, 2), np.nan)
+        row = route_score(paths, np.zeros_like(paths), [1], confidence=[np.nan])
+        self.assertEqual(row["coverage"], 0)
+        for key in ("returned_accuracy", "mean_confidence", "returned_log_loss"):
+            self.assertIsNone(row[key])
+        json.dumps(row, allow_nan=False)
+
+    def test_invalid_cumulative_probabilities(self):
+        target = np.zeros((1, 2, 2))
+        paths = np.zeros((1, 2, 2, 2))
+        paths[0, 1] = np.nan  # An incomplete alternative cannot lower confidence.
+        for p in ([[0.4, 0.3]], [[0.4, np.nan]], [[-0.1, 0.5]], [[0.1, 1.1]],
+                  [[True, True]], [0.1, 0.2], [["0", "1"]]):
+            with self.subTest(p=p), self.assertRaises(ValueError):
+                ranked_route_score(paths, target, [1], confidence=p)
+        for p in ([[0.4]], [np.inf], [np.nan], [True], ["0.2"]):
+            with self.subTest(p=p), self.assertRaises(ValueError):
+                route_score(paths[:, 0], target, [1], confidence=p)
+
     def test_no_splicing_across_candidates(self):
         target = np.zeros((1, 2, 2))
         routes = [[[[0, 0], [451, 0]], [[451, 0], [0, 0]], [[450, 0], [0, 0]]]]

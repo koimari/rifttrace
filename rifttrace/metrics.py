@@ -397,12 +397,33 @@ def _endpoint_report(mask, moving, returned, hit, p, motion, fallback):
     return dict(**report(mask), moving=report(mask & moving), near_start=report(mask & ~moving))
 
 
-def route_score(predicted, reference, eligible, radius=450.0):
+def _route_confidence(confidence, shape):
+    p = np.asarray(confidence)
+    if p.shape != shape or p.dtype.kind not in "iuf":
+        raise ValueError(f"Supply numeric route confidence with shape {shape}")
+    return p.astype(float)
+
+
+def _route_reliability(p, returned, hit):
+    values = p[returned]
+    if not ((values >= 0) & (values <= 1)).all():
+        raise ValueError("Complete routes require finite confidence in [0, 1]")
+    observed = hit[returned]
+    return dict(
+        returned_accuracy=float(observed.mean()) if values.size else None,
+        mean_confidence=float(values.mean()) if values.size else None,
+        returned_log_loss=_binary_log_loss(values, observed),
+    )
+
+
+def route_score(predicted, reference, eligible, radius=450.0, *, confidence=None):
     """Score aligned paths with shape [route, step, 2] and a [route] mask.
 
     One route represents one champion over a fixed time window. A route
     succeeds only if every step is returned within radius. The per-step
     counts distinguish a correct endpoint from an unbroken correct path.
+    Optional confidence is one probability per route that every step hits.
+    Only complete returned routes contribute to the confidence statistics.
     """
     xy = np.asarray(predicted)
     selected = _mask(eligible)
@@ -413,7 +434,7 @@ def route_score(predicted, reference, eligible, radius=450.0):
     through = np.logical_and.accumulate(hit, axis=1).sum(axis=0)
     count = int(selected.sum())
     complete = int(through[-1])
-    return dict(
+    result = dict(
         eligible=count,
         all_returned=int(valid.all(axis=1).sum()),
         all_correct=complete,
@@ -423,14 +444,21 @@ def route_score(predicted, reference, eligible, radius=450.0):
             for n, h, c in zip(valid.sum(axis=0), hit.sum(axis=0), through)
         ],
     )
+    if confidence is not None:
+        p = _route_confidence(confidence, selected.shape)
+        result.update(_route_reliability(p, valid.all(axis=1), hit.all(axis=1)))
+    return result
 
 
-def ranked_route_score(predicted, reference, eligible, radius=450.0):
+def ranked_route_score(predicted, reference, eligible, radius=450.0, *, confidence=None):
     """Score ordered alternatives shaped [route, option, step, 2].
 
     At each budget k, a route succeeds if one of its first k options
     matches the reference at every step. A partial option uses a slot.
     The reference has shape [route, step, 2], with one flag per route.
+    Optional confidence[route, k-1] is the probability of at least one
+    complete success among the first k options. It must be nondecreasing
+    from the first complete return onward.
     """
     paths = np.asarray(predicted)
     selected = _mask(eligible)
@@ -442,19 +470,25 @@ def ranked_route_score(predicted, reference, eligible, radius=450.0):
     ):
         raise ValueError("Expected ranked paths with steps and one eligibility flag per route")
     mask = np.broadcast_to(selected[:, None], (len(paths), paths.shape[2]))
+    p = None if confidence is None else _route_confidence(confidence, paths.shape[:2])
     count = int(selected.sum())
     returned = np.zeros(len(paths), bool)
     correct = np.zeros(len(paths), bool)
     rows = []
     for rank, option in enumerate(paths.swapaxes(0, 1), start=1):
         _, _, _, valid, hit = _outcomes(option, reference, mask, radius)
+        if p is not None and rank > 1 and (p[returned, rank - 1] < p[returned, rank - 2]).any():
+            raise ValueError("Cumulative confidence cannot decrease as options are added")
         # Require a complete match before accumulating across alternatives.
         returned |= valid.all(axis=1)
         correct |= hit.all(axis=1)
         hits = int(correct.sum())
-        rows.append(dict(
+        row = dict(
             options=rank, returned=int(returned.sum()), correct=hits, coverage=hits / count
-        ))
+        )
+        if p is not None:
+            row.update(_route_reliability(p[:, rank - 1], returned, correct))
+        rows.append(row)
     return dict(eligible=count, by_budget=rows)
 
 
